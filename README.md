@@ -81,3 +81,7 @@ codex mcp add pr-visual -- node "$PWD/mcp/server.mjs" --reports-dir "$HOME/.pr-v
 ```sh
 npm --prefix mcp test
 ```
+
+### 追问后补充证据
+
+可以让 Agent「把刚核实的调用方和测试结果补进这个问题，另存一份报告」。`review.py supplement` 校验选区快照和问题 ID，只向原问题的证据列表附加一条说明，写入新的 JSON 和 HTML。原始报告保留。代码、问题结论或风险等级有变化时重新审查。
