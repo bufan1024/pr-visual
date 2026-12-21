@@ -26,9 +26,9 @@ test('stdio serves one trusted app and a validated refund report', async t => {
     cwd: dir,
   }));
   const { tools } = await client.listTools();
-  assert.deepEqual(tools.map(x => x.name), ['show_review']);
-  assert.equal(tools[0].annotations.readOnlyHint, true);
-  const uri = tools[0]._meta.ui.resourceUri;
+  assert.deepEqual(tools.map(x => x.name).sort(), ['get_review_evidence', 'show_review']);
+  assert.ok(tools.every(tool => tool.annotations.readOnlyHint));
+  const uri = tools.find(tool => tool.name === 'show_review')._meta.ui.resourceUri;
   assert.match(uri, /^ui:\/\/pr-visual\//);
   const { contents: [resource] } = await client.readResource({ uri });
   assert.equal(resource.mimeType, RESOURCE_MIME_TYPE);
@@ -43,6 +43,40 @@ test('stdio serves one trusted app and a validated refund report', async t => {
   assert.equal(result.structuredContent.head, result._meta.review.revision.head);
   assert.equal(result.structuredContent.report_id, 'refund');
   assert.equal(result.structuredContent.files, undefined);
+  await t.test('evidence is pinned to the report snapshot and excludes raw patch data', async () => {
+    const source = result._meta.review;
+    const finding = source.findings[0];
+    const args = { report_id: 'refund', snapshot: result.structuredContent.snapshot, finding_id: finding.id };
+    const evidence = overrides => client.callTool({ name: 'get_review_evidence', arguments: { ...args, ...overrides } });
+    const response = await evidence();
+    assert.ok(!response.isError);
+    const item = response.structuredContent;
+    assert.equal(item.finding_id, finding.id);
+    assert.equal(item.snapshot, source.snapshot_id);
+    assert.deepEqual(item.anchor, finding.anchor);
+    assert.deepEqual(item.evidence, finding.evidence);
+    assert.deepEqual(JSON.parse(response.content[0].text), item);
+    assert.equal(response._meta, undefined);
+    for (const overrides of [{ snapshot: '0'.repeat(64) }, { finding_id: 'missing' }, { report_id: '../refund' }]) {
+      const error = await evidence(overrides);
+      assert.equal(error.isError, true);
+      assert.equal(error.structuredContent, undefined);
+    }
+
+    const modified = structuredClone(source);
+    const changed = modified.findings[0];
+    changed.prompt = changed.anchor.patch = 'PRIVATE PATCH';
+    changed.summary = '\u001b\u202e' + 'x'.repeat(1200);
+    changed.evidence.push('diff --git a/f b/f\nPRIVATE PATCH', ...Array(9).fill('y'.repeat(1000)));
+    writeFileSync(join(dir, 'bounded.json'), JSON.stringify(modified));
+    const bounded = await evidence({ report_id: 'bounded' });
+    assert.doesNotMatch(JSON.stringify(bounded), /PRIVATE PATCH|"files"|"rows"|"patch"|"prompt"/);
+    assert.ok(bounded.structuredContent.truncated);
+    assert.equal(bounded.structuredContent.summary.length, 1000);
+    assert.doesNotMatch(bounded.structuredContent.summary, /[\p{Cc}\p{Cf}]/u);
+    assert.equal(bounded.structuredContent.evidence.length, 8);
+    assert.ok(bounded.structuredContent.evidence.every(entry => entry.length <= 500));
+  });
   const { host, methods, review } = await openInHost(resource.text, result);
   const selection = { head: review.revision.head, findingId: review.findings[0].id };
   assert.equal(await host.context(selection), true);
