@@ -21,7 +21,7 @@ Use one command. GitHub URLs require authenticated GitHub CLI. For branch review
 
 ## 2. Explain the change
 
-Read the PR intent and the captured patch. For local context use `git show <sha>:<path>` at the recorded merge base and head. For remote changes read the matching revision (and fork when needed) through GitHub. Group files by behavior across layers. Trace changed symbols, relevant unchanged callers, persistence and error handling. Call out assumptions where source is missing. Separate intended changes from regressions. Compare the same inputs across revisions for common, boundary and failure cases. State how each outcome was checked. Never treat an inferred path as a trace.
+Read the PR intent and the captured patch. For local context use `git show <sha>:<path>` at the recorded merge base and head. For remote changes read the matching revision (and fork when needed) through GitHub. Group files by behavior across layers. Trace changed symbols, relevant unchanged callers, persistence and error handling. Call out assumptions where source is missing. Separate intended changes from regressions. Draw the relevant call path in the structured graph, including the entry, changed steps and exits. For each scenario, link its path on both sides when supported by evidence. Compare the same inputs across revisions for common, boundary and failure cases. State how each outcome was checked. Never treat an inferred path as a trace.
 
 ## 3. Check for counterexamples
 

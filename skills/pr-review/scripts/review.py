@@ -18,6 +18,15 @@ ASSETS = HERE.parent / "assets"
 def shell(data=None):
     css = (ASSETS / "viewer.css").read_text(encoding="utf-8")
     js = (ASSETS / "viewer.js").read_text(encoding="utf-8")
+    # Inline upstream libraries and their license texts. There is no CDN dependency.
+    scripts = []
+    for name, file in (("cytoscape", "cytoscape-3.33.4.min.js"),
+                       ("dagre", "dagre-0.8.5.min.js"),
+                       ("cytoscape-dagre", "cytoscape-dagre-2.5.0.js")):
+        vendor = ASSETS / "vendor"
+        license_text = (vendor / f"LICENSE-{name}.txt").read_text(encoding="utf-8")
+        source = (vendor / file).read_text(encoding="utf-8").replace("</", "<\\/")
+        scripts.append(f"<script>/*\n{license_text}\n*/\n{source}</script>")
     init = "<!--MCP_BRIDGE-->"
     if data is not None:
         payload = json.dumps(data, ensure_ascii=True, allow_nan=False).replace("<", "\\u003c")
@@ -28,7 +37,7 @@ def shell(data=None):
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; base-uri 'none'; form-action 'none'">
 <meta name="referrer" content="no-referrer"><title>PR Visual</title>
 <style>{css}</style></head>
-<body><div id="app"></div><script>{js}</script>{init}</body></html>"""
+<body><div id="app"></div>{''.join(scripts)}<script>{js}</script>{init}</body></html>"""
 
 
 def read(path):

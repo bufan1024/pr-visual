@@ -9,7 +9,7 @@ from collect_diff import parse_rows, snapshot
 VERIFICATION = {"static", "reproduced", "ci", "unverified"}
 ORIGIN = {"introduced", "existing", "uncertain", "dismissed"}
 SHA = re.compile(r"[a-f0-9]{40}(?:[a-f0-9]{24})?")
-ANALYSIS = {"title", "summary", "coverage", "modules", "changes", "findings", "snapshot_id", "scenarios"}
+ANALYSIS = {"title", "summary", "coverage", "modules", "changes", "findings", "snapshot_id", "scenarios", "graph"}
 
 
 def check(ok, msg):
@@ -145,7 +145,36 @@ def validate(data):
         for key in array(item["findings"]):
             check(key in findings and findings[key]["change"] in item["changes"],
                   "scenario links an unrelated finding")
+    validate_graph(data.get("graph", {}), changes, scenarios)
     return data
+
+
+def validate_graph(graph, changes, scenarios):
+    states = {"added", "removed", "modified", "unchanged"}
+    nodes = {}
+    for node in array(graph.get("nodes", [])):
+        fields(node, "id", "label", "status")
+        key = node["id"]
+        check(re.fullmatch(r"[A-Za-z][A-Za-z0-9_.-]{0,79}", key) and key not in nodes, "invalid node id")
+        check(node["status"] in states, "invalid node status")
+        if node.get("change") is not None:
+            check(node["change"] in changes, "unknown node change")
+        nodes[key] = node["status"]
+    edges = set()
+    for edge in array(graph.get("edges", [])):
+        fields(edge, "from", "to", "status")
+        a, b, state = edge["from"], edge["to"], edge["status"]
+        check(a in nodes and b in nodes and state in states, "invalid edge")
+        check(isinstance(edge.get("inferred", False), bool), "inferred must be boolean")
+        for revision, excluded in (("before", "added"), ("after", "removed")):
+            if state != excluded:
+                check(excluded not in (nodes[a], nodes[b]), "edge links a missing node")
+                edges.add((revision, a, b))
+    for item in scenarios.values():
+        for revision, excluded in (("before", "added"), ("after", "removed")):
+            route = array(item.get(revision + "_path", []))
+            check(all(n in nodes and nodes[n] != excluded for n in route), "node unavailable in scenario")
+            check(all((revision, a, b) in edges for a, b in zip(route, route[1:])), "broken scenario path")
 
 
 def assemble(snap, analysis):

@@ -72,6 +72,7 @@
     const countsFor = m => list(m.files).map(path => paths.get(path)).filter(Boolean);
     const tabs = new Map([
       ["overview", ["概览", overview]],
+      ["graph", ["业务流程", graphView]],
       ["scenarios", ["场景对比", scenarioView]],
       ["findings", ["审查问题", findingsView]],
       ["diff", ["代码 Diff", diffView]]
@@ -99,6 +100,7 @@
     function changeModule(id) {
       group = modules.find(item => item.id === id);
       selectedScenario = null;
+      currentNode = null;
       selectedRisk = null;
       selectedPath = null;
       anchor = null;
@@ -168,6 +170,7 @@
           el("p", "", group ? group.summary : data.summary || "未提供摘要")), stats),
         box("coverage", span("eyebrow", "验证"), coverage.tests || "未提供测试结果",
           checked < batch.length && span("amber", "未覆盖 " + (batch.length - checked) + " 个文件")),
+        nodes.length > 0 && graphPanel(null, true),
         changeSummary(),
         active().length > 0 && box("panel", heading("优先关注", active().length),
           active().slice(0, 3).map(f => riskLink(f)),
@@ -335,6 +338,7 @@
     }
     function showScenario(item) {
       if (!shownScenarios().includes(item)) group = null;
+      currentNode = null;
       selectedScenario = item;
       go("scenarios");
     }
@@ -366,7 +370,155 @@
               button(badge(f), () => openRisk(f), "inline", f.title)) : "—"));
         })));
       return box("stack", box("panel", heading("同一输入下的行为", batch.length),
-        box("table-scroll", table)), scenarioDetail(s));
+        box("table-scroll", table)), scenarioDetail(s),
+        nodes.length > 0 && graphPanel(s, true));
+    }
+
+    // Adapted from Visual Review's Cytoscape + Dagre component map. Use internal IDs:
+    // model-generated identifiers are never interpreted as graph selectors.
+    const nodes = list(data.graph?.nodes);
+    const edges = list(data.graph?.edges);
+    const graphNames = new Map([["added","+ 新增"],["modified","~ 修改"],
+      ["removed","− 删除"],["unchanged","关联"]]);
+    let version = "compare", currentNode;
+    function graphView() {
+      if (!nodes.length) return empty("本次审查没有提供流程图。");
+      return graphPanel(shownScenarios().includes(selectedScenario) ? selectedScenario : null, false);
+    }
+    function graphPanel(s, compact) {
+      const modes = [["before","改动前"], ["after","改动后"], ["compare","差异对比"]];
+      const show = item => version === "compare" || item.status !== (version === "before" ? "added" : "removed");
+      const visible = nodes.filter(show);
+      const before = version !== "after" ? list(s?.before_path) : [];
+      const after = version !== "before" ? list(s?.after_path) : [];
+      const route = new Set([...before, ...after]);
+      const filter = !route.size && group;
+      const ids = new Map(visible.map((n, i) => [n.id, "n" + i]));
+      const subEdges = edges.filter(e => show(e) && ids.has(e.from) && ids.has(e.to));
+      const nodeName = id => nodes.find(n => n.id === id)?.label || id;
+      const marked = n => (!route.size || route.has(n.id)) &&
+        (!filter || changes.some(c => c.module === group.id && c.id === n.change));
+      const linked = n => n?.change && changes.find(c => c.id === n.change);
+      const defects = n => n?.change ?
+        findings.filter(f => f.change === n.change && !["dismissed","existing"].includes(f.origin)) : [];
+      const picker = select("选择流程节点", visible.map(n => [n.id, n.label]), "", id => choose(id));
+      const detail = box("node-detail");
+      const canvas = box("canvas");
+      canvas.setAttribute("role","img");
+      canvas.setAttribute("aria-label","流程图，可用节点选择框查看代码及审查问题");
+      const area = box("graph-area", canvas);
+      const strip = box("row key", [...graphNames].map(([key,name]) => span("kind " + key, name)),
+        span("secondary", "虚线为推断关系"));
+      const toolbar = box("row pad",
+        box("modes", modes.map(([id,name]) => choice(name, version === id,
+          () => { version = id; draw(); }, "mode"))),
+        span("spacer"),
+        compact ? button("展开流程 ↗", () => { selectedScenario = s; go("graph"); }) :
+          select("高亮场景", [["","全部路径"], ...shownScenarios().map(item => [item.id,item.title])],
+            s?.id || "", id => {
+              selectedScenario = scenarios.find(item => item.id === id);
+              currentNode = null;
+              draw();
+            }));
+      const readable = el("details", "change", el("summary","","连接明细"),
+        subEdges.map(e => box("secondary", nodeName(e.from), " → ", nodeName(e.to),
+          e.label && " · " + e.label, e.inferred && "（推断）")));
+      if (!visible.length) return box("panel", toolbar, empty("此版本没有流程节点。"));
+      let cy;
+      function choose(id, center = true) {
+        const n = visible.find(n => n.id === id);
+        if (!n) return;
+        currentNode = n;
+        picker.value = id;
+        if (cy) {
+          cy.nodes().unselect();
+          const element = cy.getElementById(ids.get(id));
+          element.select();
+          if (center) cy.center(element);
+        }
+        const c = linked(n);
+        const related = defects(n);
+        const relatedRows = related.map(f => button([badge(f), " ", f.title], () => openRisk(f), "risk-node"));
+        detail.replaceChildren(
+          box("row", span("kind " + n.status, graphNames.get(n.status)), el("strong", "", n.label)),
+          c ? box("prose",
+            el("strong", "", c.title),
+            version !== "after" && box("", span("eyebrow", "改动前"), el("p", "", c.before)),
+            version !== "before" && box("", span("eyebrow", "改动后"), el("p", "", c.after)),
+            box("row", list(c.anchors).map(evidence))) :
+            box("secondary", "该节点仅提供流程上下文。"),
+          ...relatedRows);
+      }
+      const initial = visible.includes(currentNode) && marked(currentNode) ? currentNode :
+        visible.find(n => marked(n) && defects(n).length) ||
+        visible.find(n => marked(n) && linked(n)) || visible.find(marked) || visible[0];
+      choose(initial.id, false);
+      const path = (title, order) => order.length > 0 &&
+        box("row path-steps", span("secondary", title), order.map((id,i) =>
+          button((i ? "→ " : "") + nodeName(id), () => choose(id), "link")));
+      const panel = box("panel graph" + (compact ? " compact" : ""),
+        toolbar, strip, path("改前", before), path("改后", after),
+        box("graph-grid", area, box("node-panel", picker, detail)), readable);
+      afterDraw = () => {
+        if (!window.cytoscape) {
+          canvas.replaceChildren(empty("无法加载图形组件，可查看连接明细和节点。"));
+          readable.open = true;
+          return;
+        }
+        const color = key => getComputedStyle(root).getPropertyValue("--" + key).trim();
+        const elements = visible.map(n => {
+          const severity = defects(n)[0]?.severity;
+          const risk = severity ? " · " + severity : "";
+          return {data:{id:ids.get(n.id), nodeId:n.id, title:n.label + risk},
+            classes:[n.status, marked(n) ? "" : "muted"].join(" ")};
+        });
+        const traversed = (order,e) => order.some((id,i) => id === e.from && order[i+1] === e.to);
+        for (const e of subEdges) {
+          const active = route.size && (traversed(before,e) || traversed(after,e));
+          elements.push({data:{source:ids.get(e.from),target:ids.get(e.to),title:e.label || ""},
+            classes:[e.status,e.inferred ? "inferred" : "",route.size ? active ? "route" : "muted" : ""].join(" ")});
+        }
+        const theme = [
+          ["node",{shape:"round-rectangle",width:165,height:62,label:"data(title)",color:color("ink"),
+            "font-size":14,"font-weight":600,"text-wrap":"wrap","text-max-width":148,
+            "text-valign":"center","text-halign":"center","background-color":color("card"),
+            "border-color":color("edge"),"border-width":2,"overlay-opacity":0}],
+          ["edge",{label:"data(title)",width:1.7,"font-size":12,color:color("dim"),
+            "curve-style":"bezier","target-arrow-shape":"triangle","line-color":color("dim"),
+            "target-arrow-color":color("dim"),"text-background-color":color("paper"),
+            "text-background-opacity":1,"text-background-padding":"3px","text-wrap":"wrap",
+            "text-max-width":110}]
+        ];
+        for (const [status,ink,bg] of [["added","green","mint"],["removed","red","rose"],["modified","amber","cream"]]) {
+          theme.push(["node." + status, {"border-color":color(ink),"background-color":color(bg)}],
+            ["edge." + status, {"line-color":color(ink),"target-arrow-color":color(ink)}]);
+        }
+        theme.push(["edge.inferred",{"line-style":"dashed"}],
+          ["edge.route",{width:3.5,"line-color":color("teal"),"target-arrow-color":color("teal")}],
+          [".muted",{opacity:.33}],["node:selected",{"border-color":color("teal"),"border-width":4,opacity:1}]);
+        cy = window.cytoscape({container:canvas, elements, boxSelectionEnabled:false,
+          layout:{name:"preset"}, minZoom:.05, maxZoom:2.6, userZoomingEnabled:!compact,
+          style:theme.map(([selector,style]) => ({selector,style}))});
+        const fit = () => { cy.resize(); cy.fit(undefined, 28); if (cy.zoom()>1.15) {cy.zoom(1.15); cy.center();} };
+        const layout = () => {
+          cy.layout({name:window.dagre && window.cytoscapeDagre ? "dagre" : "breadthfirst",
+            rankDir:canvas.clientWidth > 620 && visible.length <= 5 ? "LR":"TB",
+            ranker:"network-simplex",acyclicer:"greedy",nodeSep:36,rankSep:110,edgeSep:52,
+            nodeDimensionsIncludeLabels:true, animate:false,fit:false}).run();
+          fit();
+        };
+        cy.on("tap","node",event => choose(event.target.data("nodeId"), false));
+        cy.on("tap","edge",event => choose(event.target.target().data("nodeId"), false));
+        const zoom = factor => cy.zoom({level:cy.zoom()*factor,renderedPosition:{x:cy.width()/2,y:cy.height()/2}});
+        area.append(box("graph-tools",button("−", () => zoom(.8), "btn", "缩小"),
+          button("+", () => zoom(1.25), "btn", "放大"),button("适配",fit),button("重排",layout)));
+        layout();
+        choose(initial.id, false);
+        const observer = new ResizeObserver(fit);
+        observer.observe(canvas);
+        cleanup = () => { observer.disconnect(); cy.destroy(); };
+      };
+      return panel;
     }
     draw();
   };

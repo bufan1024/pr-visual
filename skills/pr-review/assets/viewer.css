@@ -152,3 +152,31 @@ tr:last-child td { border-bottom:0 }
 .chosen td:first-child { box-shadow:inset 3px 0 var(--teal) }
 .inline { margin:1px 3px }
 .inline:hover { outline:1px solid var(--ink); border-radius:4px }
+
+.graph .pad { padding:13px 17px }
+.modes { display:flex; gap:3px; border-radius:8px; padding:3px; background:var(--wash) }
+.mode { border-radius:5px; padding:5px 12px; color:var(--dim); font-size:13px; font-weight:600 }
+.mode[aria-pressed=true] { background:var(--card); box-shadow:0 1px 4px #00112515; color:var(--teal) }
+.key, .path-steps { padding:0 18px 11px; font-size:13px }
+.kind.removed { color:var(--red); background:var(--rose) }
+.kind.added { color:var(--green); background:var(--mint) }
+.kind.modified { color:var(--amber); background:var(--cream) }
+.graph-grid { display:grid; grid-template-columns:minmax(0,1fr) minmax(255px,28%); border-block:1px solid var(--edge) }
+.graph-area { position:relative; min-height:clamp(360px,53vh,720px); background-color:var(--paper);
+  background-image:radial-gradient(var(--edge) 1px, transparent 1px); background-size:15px 15px }
+.canvas { position:absolute; inset:0 0 39px }
+.compact .graph-area { min-height:310px }
+.graph-tools { display:flex; gap:5px; position:absolute; inset:auto auto 10px 11px }
+.graph-tools button { min-width:33px; min-height:31px; padding:3px 7px }
+.node-panel { border-left:1px solid var(--edge); padding:16px; font-size:13px }
+.node-panel select { width:100%; margin-bottom:15px }
+.node-detail > * + *, .graph .change .secondary { margin-top:9px }
+.risk-node { font-weight:570; padding:9px; background:var(--wash); width:100%; border-radius:6px }
+.risk-node:hover { text-decoration:underline }
+@media(max-width:850px) {
+  .graph-grid { grid-template-columns:minmax(0,1fr) }
+  .node-panel { border-top:1px solid var(--edge); border-left:0 }
+  .compact .graph-area { min-height:335px }
+  .graph .pad { padding:12px }
+  .graph .pad .spacer { display:none }
+}

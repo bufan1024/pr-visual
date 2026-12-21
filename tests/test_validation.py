@@ -66,3 +66,13 @@ class ReviewTest(unittest.TestCase):
         self.issue["origin"] = "uncertain"
         self.issue["evidence"] = ["baseline is unavailable"]
         validate(self.data)
+
+    def test_graph_tracks_revisions(self):
+        case = self.data["scenarios"][0]
+        case["after_path"] = ["callback", "ok"]
+        with self.assertRaisesRegex(ValueError, "broken scenario"):
+            validate(self.data)
+        case["after_path"] = []
+        case["before_path"] = ["guard"]
+        with self.assertRaisesRegex(ValueError, "unavailable"):
+            validate(self.data)

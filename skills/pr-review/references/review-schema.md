@@ -29,3 +29,9 @@ Write one JSON object. The renderer supplies revision and source data from the s
 - Verification means `static` for source reasoning, `reproduced` for an executed test, `ci` for a matching CI run, or `unverified` when evidence is incomplete. Include actual test names or run IDs for executed checks.
 - Empty findings are valid. Use `[]` also for changes or scenarios with no meaningful code. Never imply that every file was reviewed if any were skipped.
 - High severity introduced findings need three separate evidence entries for baseline, head and the counterexample check. Validation enforces distinct entries. Their truth still depends on review.
+
+## Compare paths
+
+Add a top-level `graph` for meaningful flows. Nodes use `{id,label,status,change?}` and edges use `{from,to,label,status,inferred?}`. A change points to a change ID, never a finding. Status is one of `added`, `removed`, `modified`, `unchanged`. Use separate removed and added edges when a branch moves. Mark inferred links with `"inferred":true`. Keep labels short and anchor changed nodes to the relevant change.
+
+Include `before_path` and `after_path` on each scenario as ordered arrays of connected node IDs. A path may revisit a node for a retry. Added items only exist after, removed items only before. Omit the graph and paths for changes without a meaningful flow. Always allow diagrams without findings.

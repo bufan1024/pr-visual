@@ -264,7 +264,18 @@
       "changes": [
         "dedup"
       ],
-      "findings": []
+      "findings": [],
+      "before_path": [
+        "callback",
+        "credits",
+        "ok"
+      ],
+      "after_path": [
+        "callback",
+        "guard",
+        "credits",
+        "ok"
+      ]
     },
     {
       "id": "repeat",
@@ -276,7 +287,17 @@
       "changes": [
         "dedup"
       ],
-      "findings": []
+      "findings": [],
+      "before_path": [
+        "callback",
+        "credits",
+        "ok"
+      ],
+      "after_path": [
+        "callback",
+        "guard",
+        "ok"
+      ]
     },
     {
       "id": "retry",
@@ -290,7 +311,98 @@
       ],
       "findings": [
         "early-claim"
+      ],
+      "before_path": [
+        "callback",
+        "credits",
+        "retry",
+        "callback",
+        "credits",
+        "ok"
+      ],
+      "after_path": [
+        "callback",
+        "guard",
+        "credits",
+        "retry",
+        "callback",
+        "guard",
+        "ok"
       ]
     }
-  ]
+  ],
+  "graph": {
+    "nodes": [
+      {
+        "id": "callback",
+        "label": "接收退款通知",
+        "status": "unchanged"
+      },
+      {
+        "id": "guard",
+        "label": "检查去重标记",
+        "status": "added",
+        "change": "dedup"
+      },
+      {
+        "id": "credits",
+        "label": "回收额度",
+        "status": "unchanged"
+      },
+      {
+        "id": "retry",
+        "label": "等待重新投递",
+        "status": "unchanged"
+      },
+      {
+        "id": "ok",
+        "label": "确认成功",
+        "status": "unchanged"
+      }
+    ],
+    "edges": [
+      {
+        "from": "callback",
+        "to": "credits",
+        "label": "直接执行",
+        "status": "removed"
+      },
+      {
+        "from": "callback",
+        "to": "guard",
+        "label": "先标记",
+        "status": "added"
+      },
+      {
+        "from": "guard",
+        "to": "credits",
+        "label": "新事件",
+        "status": "added"
+      },
+      {
+        "from": "guard",
+        "to": "ok",
+        "label": "已处理",
+        "status": "added"
+      },
+      {
+        "from": "credits",
+        "to": "ok",
+        "label": "成功",
+        "status": "unchanged"
+      },
+      {
+        "from": "credits",
+        "to": "retry",
+        "label": "失败",
+        "status": "unchanged"
+      },
+      {
+        "from": "retry",
+        "to": "callback",
+        "label": "重试",
+        "status": "unchanged"
+      }
+    ]
+  }
 }
