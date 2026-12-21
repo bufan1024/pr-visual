@@ -1,0 +1,185 @@
+"""Read a single review snapshot. No checkout, hooks, index updates or external diff."""
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import os
+import re
+import subprocess
+from pathlib import Path
+
+# Hunk parsing adapted from Visual Review (Stefan Schimanski, MIT).
+HUNK = re.compile(r"^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@")
+MAX_PATCH = 2_000_000
+
+
+def parse_rows(patch):
+    """Preserve source positions even when code resembles +++ or --- file headers."""
+    rows = []
+    left = right = old = new = 0
+    for line in patch.split("\n"):
+        if line.startswith("@@"):
+            match = HUNK.match(line)
+            if left or right or not match:
+                raise ValueError("incomplete or malformed hunk")
+            old, left, new, right = (int(x) if x is not None else 1 for x in match.groups())
+            rows.append(dict(kind="hunk", old=None, new=None, text=line))
+        elif (left or right) and not line.startswith("\\"):
+            kind = {"+": "add", "-": "del", " ": "context"}.get(line[:1])
+            if not kind:
+                raise ValueError("invalid diff row")
+            rows.append(dict(kind=kind, old=old if kind != "add" else None,
+                             new=new if kind != "del" else None, text=line[1:]))
+            if kind != "add":
+                old += 1
+                left -= 1
+            if kind != "del":
+                new += 1
+                right -= 1
+            if min(left, right) < 0:
+                raise ValueError("invalid hunk size")
+        elif rows and line and not line.startswith("\\"):
+            raise ValueError("unexpected diff content")
+    if left or right:
+        raise ValueError("truncated diff")
+    return rows
+
+
+def file_record(path, old_path, status, patch, *, counts=None, reason=None):
+    rows = []
+    if len(patch) > MAX_PATCH:
+        reason = "补丁过长，逐文件查看原文"
+    if not reason:
+        try:
+            rows = parse_rows(patch)
+        except ValueError as err:
+            reason = str(err)
+    actual = (sum(r["kind"] == "add" for r in rows), sum(r["kind"] == "del" for r in rows))
+    if not reason and counts is not None and actual != counts:
+        reason = "补丁行数与文件清单不符"
+    added, deleted = counts or actual
+    result = dict(path=path, old_path=old_path, status=status, patch="" if reason else patch,
+                  rows=[] if reason else rows, additions=added, deletions=deleted)
+    if reason:
+        result["unavailable"] = reason
+        result["digest"] = hashlib.sha256(patch.encode()).hexdigest()
+    return result
+
+
+def git(repo, *args):
+    return subprocess.check_output(
+        ["git", "--no-pager", "-c", "core.quotePath=false", "-C", str(repo), *args],
+        env={**os.environ, "GIT_OPTIONAL_LOCKS": "0", "GIT_TERMINAL_PROMPT": "0"},
+    )
+
+
+def resolve(repo, revision):
+    return git(repo, "rev-parse", "--verify", "--end-of-options",
+               revision + "^{commit}").decode().strip()
+
+
+def tracked(raw):
+    if not raw:
+        return []
+    # --raw -z supplies unambiguous filenames even with renames, spaces or newlines.
+    paths, patches = raw.split(b"\0\0", 1)
+    fields = iter(os.fsdecode(paths).split("\0"))
+    records = []
+    for header in fields:
+        status = header.split()[-1][0]
+        path = next(fields)
+        if status == "U":
+            raise ValueError("请先解决冲突后再生成审查快照")
+        new_path = next(fields) if status in "RC" else path
+        records.append((path, new_path, status))
+    chunks = re.split(rb"(?m)(?=^diff --git )", patches)[1:]
+    if len(chunks) != len(records):
+        raise ValueError("补丁与文件清单不一致，停止审查")
+    files = []
+    for (old_path, path, code), raw_patch in zip(records, chunks):
+        patch = raw_patch.decode("utf-8", "replace")
+        status = {"A": "added", "D": "deleted", "R": "renamed"}.get(code, "modified")
+        reason = None
+        if re.search(r"(?m)^Binary files ", patch):
+            status, reason = "binary", "二进制变更"
+        elif "\ufffd" in patch:
+            reason = "文本编码不确定，请检查原文件"
+        elif "\n@@" not in patch and status == "modified":
+            status = "mode"
+        files.append(file_record(path, old_path, status, patch, reason=reason))
+    return files
+
+
+def untracked(repo):
+    for name in git(repo, "ls-files", "--others", "--exclude-standard", "-z").split(b"\0"):
+        if not name:
+            continue
+        path = name.decode()
+        target = repo / path
+        if target.is_symlink() or not target.is_file() or target.stat().st_size > MAX_PATCH:
+            yield file_record(path, path, "untracked", "", reason="链接、目录或超大文件")
+            continue
+        contents = target.read_bytes()
+        try:
+            text = contents.decode()
+        except UnicodeDecodeError:
+            text = "\0"
+        if "\0" in text:
+            yield file_record(path, path, "binary", "", reason="非 UTF-8 文本或二进制文件")
+            continue
+        lines = text.removesuffix("\n").split("\n") if text else []
+        patch = "@@ -0,0 +1,{} @@\n".format(len(lines)) + "".join("+"+s+"\n" for s in lines)
+        yield file_record(path, path, "untracked", patch)
+
+
+def snapshot(revision, files, title="", source_url=""):
+    if not files:
+        raise ValueError("没有可审查的变更")
+    if len(set(f["path"] for f in files)) != len(files):
+        raise ValueError("文件清单里有重复路径")
+    data = dict(revision=revision, files=files, title=title, source_url=source_url)
+    data["snapshot_id"] = hashlib.sha256(
+        json.dumps(data, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
+    return data
+
+
+def local(repo, base=None, head="HEAD", include_untracked=False):
+    repo = Path(git(repo, "rev-parse", "--show-toplevel").decode().rstrip("\n"))
+    head_sha = resolve(repo, head)
+    base_sha = resolve(repo, base) if base else head_sha
+    start = git(repo, "merge-base", base_sha, head_sha).decode().strip()
+    args = [start, head_sha] if base else [head_sha]
+    files = tracked(git(repo, "diff", "--raw", "-z", "--patch", "--no-color", "--no-ext-diff",
+                        "--no-textconv", "--find-renames", "--unified=8", *args, "--"))
+    if include_untracked:
+        files.extend(untracked(repo))
+    return snapshot(dict(repo=repo.name, base=base_sha, head=head_sha, merge_base=start,
+                         worktree=not bool(base)), files)
+
+
+def main():
+    cli = argparse.ArgumentParser(description=__doc__)
+    mode = cli.add_mutually_exclusive_group(required=True)
+    mode.add_argument("--base", help="Review merge-base(base, head)..head")
+    mode.add_argument("--worktree", action="store_true", help="Review staged and unstaged edits together")
+    cli.add_argument("--head", default="HEAD")
+    cli.add_argument("--include-untracked", action="store_true")
+    cli.add_argument("--repo", type=Path, default=Path.cwd())
+    cli.add_argument("--output", type=Path, required=True)
+    opt = cli.parse_args()
+    if opt.include_untracked and not opt.worktree:
+        cli.error("--include-untracked requires --worktree")
+    if opt.head != "HEAD" and not opt.base:
+        cli.error("--head requires --base")
+    try:
+        data = local(opt.repo, opt.base, opt.head, opt.include_untracked)
+        with opt.output.open("x", encoding="utf-8") as stream:
+            json.dump(data, stream, ensure_ascii=False)
+        print(data["snapshot_id"], len(data["files"]), "files")
+    except (ValueError, OSError, subprocess.CalledProcessError) as err:
+        cli.error(str(err))
+
+
+if __name__ == "__main__":
+    main()
