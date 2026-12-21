@@ -41,4 +41,6 @@ python3 -I "$S/review.py" build --snapshot "$D/snapshot.json" --analysis "$D/ana
 
 When a local repository contains the exact head and Go or TypeScript/JS is in scope, add `--impact-repo "$REPO_ROOT"` to build. This optional step scans direct callers at new-side anchors. For worktrees, the snapshot must still match. Inspect `impact` and `impact_notes` before delivery. Check important uncovered callers manually and revise the analysis if needed. Treat missing results as inconclusive.
 
+For repeat reviews, read the previous report first. Reuse a finding ID only for the same root cause and trigger. Check every previous issue against current code, recording any verified fix and its evidence in the summary. Use `--previous "$PREVIOUS_JSON"` on build. Do not equate absence with a fix. Mark coverage gaps for removed files and unavailable patches.
+
 Fix validation errors in the analysis. Never alter collected code to satisfy validation. Return a short assessment with file and line evidence, coverage gaps, test status and an absolute link to the generated HTML. Keep the report local. Do not post, publish, merge or apply fixes without a separate explicit request.

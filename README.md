@@ -56,3 +56,9 @@ python3 -m unittest discover -s tests
 每种分析最多读取 3,000 个文件、总计 24 MiB，单文件不超过 1 MiB。跳过 vendor、node_modules 和符号链接。缺少工具时仍可生成其余报告。工作区快照记录是否包含未跟踪文件及仓库根路径的摘要，分析前后会核对快照。
 
 TypeScript、JavaScript 项目还需要 Node.js 和工具目录中的 TypeScript 编译器。默认寻找全局 `tsc`，也可以将 `PR_REVIEW_TYPESCRIPT` 指向受信任的绝对路径 `/path/to/typescript/lib/typescript.js`。不加载待审项目的编译器、插件、别名配置或第三方依赖。动态调用需要人工确认。
+
+### 复审更新后的 PR
+
+在请求中附上上次报告的 JSON 路径和本次 PR。Agent 读取旧问题，核对新版本并在构建时加 `--previous /path/to/review.json`。在「增量复核」中可对比新增、再次报告和未再报告的问题以及补丁变化。问题按稳定 ID 匹配，未再报告仍需验证是否已经修复。
+
+GitHub 仅比较同仓库同编号 PR。本地要求同一根目录、相同审查模式和未跟踪文件范围，需使用带目录摘要的新版快照。补丁比较忽略纯行号平移。若远端没有提供补丁，元数据相同的二进制变更可能无法区分。
