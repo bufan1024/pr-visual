@@ -134,3 +134,21 @@ progress { width:100%; max-width:88px; height:5px; display:block; margin-top:6px
   .columns > :not(.wide) { flex:auto }
   .line { grid-template-columns:3.6em 3.6em 1.5em 1fr }
 }
+
+.actions { margin-top:12px }
+.change { border-bottom:1px solid var(--edge); padding:0 18px 13px }
+.change:last-child { border-bottom:0 }
+.change summary { padding:13px 0 0; color:var(--ink); font-weight:600 }
+.change summary:hover { color:var(--teal) }
+.change .behavior { margin-top:11px }
+.table-scroll { overflow:auto; max-height:47vh }
+table { border-collapse:collapse; width:100%; text-align:left; font-size:13px }
+.cases { min-width:560px }
+th, td { border-bottom:1px solid var(--edge); padding:12px 16px; text-align:left }
+th { background:var(--wash); color:var(--dim); font-size:12px; position:sticky; top:0; z-index:1 }
+.cases td:nth-child(-n+3) { width:24% }
+tr:last-child td { border-bottom:0 }
+.chosen td { background:var(--tint) }
+.chosen td:first-child { box-shadow:inset 3px 0 var(--teal) }
+.inline { margin:1px 3px }
+.inline:hover { outline:1px solid var(--ink); border-radius:4px }

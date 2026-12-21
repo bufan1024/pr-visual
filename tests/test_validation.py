@@ -1,4 +1,3 @@
-import copy
 import json
 import sys
 import unittest
@@ -52,3 +51,10 @@ class ReviewTest(unittest.TestCase):
         self.data["files"][0]["rows"][1]["text"] = "invented"
         with self.assertRaises(ValueError):
             validate(self.data)
+
+    def test_scenarios_without_findings(self):
+        self.data["findings"] = []
+        with self.assertRaises(ValueError):
+            validate(self.data)
+        self.data["scenarios"] = self.data["scenarios"][:2]
+        validate(self.data)

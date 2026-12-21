@@ -252,5 +252,45 @@
       }
     }
   ],
-  "version": 2
+  "version": 2,
+  "scenarios": [
+    {
+      "id": "first",
+      "title": "首次退款",
+      "input": "新事件，服务正常",
+      "before": "回收成功",
+      "after": "回收成功并记录事件",
+      "verification": "static",
+      "changes": [
+        "dedup"
+      ],
+      "findings": []
+    },
+    {
+      "id": "repeat",
+      "title": "重复投递",
+      "input": "同一进程，事件已成功",
+      "before": "再次请求回收",
+      "after": "命中标记，不再执行",
+      "verification": "static",
+      "changes": [
+        "dedup"
+      ],
+      "findings": []
+    },
+    {
+      "id": "retry",
+      "title": "失败后重试",
+      "input": "同一事件首次失败，第二次可成功",
+      "before": "再次执行并回收成功",
+      "after": "返回成功，却没有回收额度",
+      "verification": "static",
+      "changes": [
+        "dedup"
+      ],
+      "findings": [
+        "early-claim"
+      ]
+    }
+  ]
 }

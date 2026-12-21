@@ -9,7 +9,7 @@ from collect_diff import parse_rows, snapshot
 VERIFICATION = {"static", "reproduced", "ci", "unverified"}
 ORIGIN = {"introduced", "existing", "uncertain", "dismissed"}
 SHA = re.compile(r"[a-f0-9]{40}(?:[a-f0-9]{24})?")
-ANALYSIS = {"title", "summary", "coverage", "modules", "changes", "findings", "snapshot_id"}
+ANALYSIS = {"title", "summary", "coverage", "modules", "changes", "findings", "snapshot_id", "scenarios"}
 
 
 def check(ok, msg):
@@ -135,6 +135,14 @@ def validate(data):
         if finding["origin"] == "introduced":
             check(kind in {"add", "del"} and finding["verification"] != "unverified",
                   "new regressions require a changed line and verification")
+    scenarios = index(data.get("scenarios", []))
+    for item in scenarios.values():
+        fields(item, "input", "before", "after")
+        check(item["verification"] in VERIFICATION, "unknown scenario evidence")
+        check(all(c in changes for c in array(item["changes"])), "unknown scenario change")
+        for key in array(item["findings"]):
+            check(key in findings and findings[key]["change"] in item["changes"],
+                  "scenario links an unrelated finding")
     return data
 
 
