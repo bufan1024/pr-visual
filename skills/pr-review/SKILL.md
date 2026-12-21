@@ -44,3 +44,7 @@ When a local repository contains the exact head and Go or TypeScript/JS is in sc
 For repeat reviews, read the previous report first. Reuse a finding ID only for the same root cause and trigger. Check every previous issue against current code, recording any verified fix and its evidence in the summary. Use `--previous "$PREVIOUS_JSON"` on build. Do not equate absence with a fix. Mark coverage gaps for removed files and unavailable patches.
 
 Fix validation errors in the analysis. Never alter collected code to satisfy validation. Return a short assessment with file and line evidence, coverage gaps, test status and an absolute link to the generated HTML. Keep the report local. Do not post, publish, merge or apply fixes without a separate explicit request.
+
+## 6. Optional MCP display
+
+If the user requests inline display and identifies a dedicated authorized reports directory, use a new filename such as `pr42-<short-head>.json` there for the completed report only. Keep the snapshot and analysis outside it. Use `show_review` with the filename without the extension as `report_id`. For a user-supplied existing report ID, use that ID directly. Do not scan directories for reports. Any host session with access to the tool can read the complete report by ID. Keep the HTML fallback and note missing host features or size limits.
