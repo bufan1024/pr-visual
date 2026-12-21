@@ -27,7 +27,11 @@ Read the PR intent and the captured patch. For local context use `git show <sha>
 
 For possible regressions and serious findings, apply [the comparison checklist](references/verification.md) before delivery. State the behavior at each revision and one concrete reason the suspected path might be safe. Check that defense against real code. Do not elevate a hypothesis just because no counterexample was found.
 
-## 4. Deliver evidence
+## 4. Independent review
+
+For high-risk flows or explicit requests for a second opinion, follow [the independent review protocol](references/independent.md). Use an independent agent only if available and allowed. Record its actual scope and disagreements in `coverage.peer`. Otherwise state the limitation. A self-check does not qualify as independent.
+
+## 5. Deliver evidence
 
 Read [the analysis contract](references/review-schema.md) and author `$D/analysis.json`. Account for every file once. Keep verified findings separate from questions, pre-existing issues and discarded hypotheses. Describe concrete triggers and effects. Do not invent defects to populate a section.
 
