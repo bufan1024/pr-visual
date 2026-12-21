@@ -4,7 +4,7 @@
 
 ## 启用
 
-使用 Node.js 22.16+、npm 和 Python 3。先在本目录执行 `npm ci --ignore-scripts` 和 `npm test`。创建一个专用的本地报告目录，把已审查的 `refund.json` 放在该目录下。可以用仓库的 `examples/refund.json` 试用。
+使用 Node.js 22.16+、npm 和 Python 3.10+。先在本目录执行 `npm ci --ignore-scripts` 和 `npm test`。创建一个专用的本地报告目录，把已审查的 `refund.json` 放在该目录下。可以用仓库的 `examples/refund.json` 试用。
 
 在宿主里注册以下 stdio 服务，替换两个绝对路径。
 
@@ -37,3 +37,18 @@
 ## 请求修复
 
 选择单个问题并请求修复时，界面将复核条件、报告版本、问题和行号作为消息传给宿主。宿主负责核对源码、处理权限、修改文件和运行测试。MCP 服务不接收补丁、不执行报告里的修复命令，也不写入 Git 仓库。已排除的问题无法发起修复。
+
+## 在 GitHub 发布一条行内评论
+
+「准备评论」只向 Agent 索取草稿。MCP 工具不发布。发布入口单独运行，正文固定取自校验通过的报告（优先级、标题、摘要、修复建议、验证方式），不自动使用对话草稿。请以终端显示的完整正文为准。
+
+1. 使用通过 `--pr` 生成的 GitHub 报告。仅限本次引入、有验证证据且首行定位到新增或删除代码的问题。跨行证据以首行为评论位置。
+2. 在本目录运行以下本地预览，将目录、报告和问题 ID 替换为真实值。
+
+```sh
+node publish.mjs --reports-dir /absolute/reports --report-id pr123 --finding-id F1
+```
+
+3. 确认目标和正文后，由本人在交互式终端重复上述命令并附加 `--publish`。核对当前 `gh` 登录账号并手动输入提示短语。不可让 Agent 代输。
+
+确认后会复核账号、仓库、PR 编号、打开状态、base 和 head。任何不一致都会停止。随后仅向 github.com [创建一条评论](https://docs.github.com/en/rest/pulls/comments#create-a-review-comment-for-a-pull-request)，不会批准或合并 PR。复核和发布是两次请求，期间若又有推送，评论仍指向已审查的提交。网络中断时请先在 GitHub 检查，避免重复发布。

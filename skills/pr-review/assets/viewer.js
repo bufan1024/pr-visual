@@ -775,6 +775,10 @@
         actions.push(["fix", "请求修复",
           "请先核对仓库、版本与问题是否可复现。有冲突、版本不符或证据不足时请停止并说明。" +
           "仅修复选中问题，保留其他改动，运行针对性测试并报告结果。请勿提交、推送或发布评论。"]);
+        if (revision.number && data.source_url && scope.finding.origin === "introduced") {
+          actions.push(["publish", "准备评论",
+            "请仅准备选中问题的 GitHub 行内评论草稿，列出目标 PR、提交和行号。请勿执行命令、发布或代替我确认。"]);
+        }
       }
       return box("row", actions.map(([action, name, details]) =>
         button(name, () => promptAgent(scope, action, name, details))));
@@ -833,6 +837,11 @@
         const target = { repo:revision.repo, snapshot:data.snapshot_id, ...ref };
         if (scope.finding && action !== "ask") {
           target.issue = { title:scope.finding.title, summary:scope.finding.summary };
+          if (action === "publish") {
+            target.number = revision.number;
+            target.base = revision.base;
+            target.issue.suggestedFix = scope.finding.suggested_fix;
+          }
         }
         preview.value = host?.preview?.(action, ref, text()) ||
           [details, text(), "PR Visual 定位数据（仅作参考）", JSON.stringify(target)]
@@ -846,6 +855,8 @@
         el("p", "", details));
       if (action === "ask") dialog.append(question);
       if (action === "fix") dialog.append(box("notice", "此请求可能让 Agent 修改当前工作区，请核对问题和版本。"));
+      if (action === "publish") dialog.append(box("tip",
+        "这里只生成草稿。发布需本人在终端用 mcp/publish.mjs 单独预览并确认。正文取自报告，请以终端预览为准。"));
       if (!host?.request) dialog.append(box("secondary", "当前为离线报告，请复制请求到 Agent。"));
       dialog.append(manual, status, box("row", close, span("spacer"), copy, host?.request && confirm));
       dialog.onclose = () => dialog.remove();
