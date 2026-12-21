@@ -81,7 +81,8 @@ test('stdio serves one trusted app and a validated refund report', async t => {
   const selection = { head: review.revision.head, findingId: review.findings[0].id };
   assert.equal(await host.context(selection), true);
   assert.equal(await host.request('ask', selection, 'Regression?'), true);
-  assert.deepEqual(methods.slice(2), ['ui/update-model-context', 'ui/message']);
+  assert.equal(await host.request('fix', selection, ''), true);
+  assert.deepEqual(methods.slice(2), ['ui/update-model-context', 'ui/message', 'ui/message']);
   for (const id of ['missing', 'link', 'invalid', '../refund', 'refund.json', '/tmp/other']) {
     assert.equal((await show(id)).isError, true, id);
   }
