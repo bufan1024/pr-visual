@@ -133,6 +133,8 @@ def validate(data):
             text(finding["prompt"])
         kind = anchor(finding["anchor"])
         if finding["origin"] == "introduced":
+            if finding["severity"] in {"P0", "P1"}:
+                check(len(set(finding["evidence"])) >= 3, "include baseline, head and countercheck evidence")
             check(kind in {"add", "del"} and finding["verification"] != "unverified",
                   "new regressions require a changed line and verification")
     scenarios = index(data.get("scenarios", []))

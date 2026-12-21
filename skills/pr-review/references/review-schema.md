@@ -15,7 +15,7 @@ Write one JSON object. The renderer supplies revision and source data from the s
   "findings": [{"id":"retry", "change":"dedup", "title":"重试无法回收", "severity":"P1",
     "origin":"introduced", "verification":"static", "summary":"首个请求失败后会误报成功。",
     "anchor":{"file":"refund.go","side":"new","line":19},
-    "evidence":["先写事件 ID，失败分支没有清理。","旧逻辑会重新调用回收服务。"],
+    "evidence":["旧逻辑会重新调用回收服务。","先写事件 ID，再回收。","已核对错误出口，返回前没有清理标记。"],
     "suggested_fix":"将去重和回收放入同一事务，测试失败后重试。"}],
   "scenarios": [{"id":"fail", "title":"首次失败", "input":"相同 ID 二次投递", "before":"再次执行",
     "after":"跳过", "verification":"static", "changes":["dedup"], "findings":["retry"]}]
@@ -28,3 +28,4 @@ Write one JSON object. The renderer supplies revision and source data from the s
 - Every finding belongs to one change. P0 denotes critical widespread loss/outage, P1 a reachable broken flow, P2 a limited edge case and P3 maintenance debt. Use `introduced`, `existing`, `uncertain` or `dismissed`. Introduced issues require a changed line and a comparison.
 - Verification means `static` for source reasoning, `reproduced` for an executed test, `ci` for a matching CI run, or `unverified` when evidence is incomplete. Include actual test names or run IDs for executed checks.
 - Empty findings are valid. Use `[]` also for changes or scenarios with no meaningful code. Never imply that every file was reviewed if any were skipped.
+- High severity introduced findings need three separate evidence entries for baseline, head and the counterexample check. Validation enforces distinct entries. Their truth still depends on review.

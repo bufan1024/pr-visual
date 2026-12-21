@@ -58,3 +58,11 @@ class ReviewTest(unittest.TestCase):
             validate(self.data)
         self.data["scenarios"] = self.data["scenarios"][:2]
         validate(self.data)
+
+    def test_serious_regression_requires_comparison(self):
+        self.issue["evidence"] = ["same"] * 3
+        with self.assertRaises(ValueError):
+            validate(self.data)
+        self.issue["origin"] = "uncertain"
+        self.issue["evidence"] = ["baseline is unavailable"]
+        validate(self.data)
