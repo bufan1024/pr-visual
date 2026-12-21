@@ -158,9 +158,49 @@ def local(repo, base=None, head="HEAD", include_untracked=False):
                          worktree=not bool(base)), files)
 
 
+
+def api(endpoint, *, pages=False):
+    args = ["gh", "api", "--hostname", "github.com", endpoint]
+    if pages:
+        args.extend(["--paginate", "--slurp"])
+    return json.loads(subprocess.check_output(args))
+
+
+def github(url):
+    match = re.fullmatch(r"https://github\.com/([a-zA-Z0-9-]+/[\w.-]+)/pull/([1-9]\d*)(?:/(?:files|changes)?)?", url)
+    if not match or match[1].split("/")[1] in {".", ".."}:
+        raise ValueError("需要 github.com 上的完整 PR 链接")
+    repo, number = match.groups()
+    endpoint = f"repos/{repo}/pulls/{number}"
+    pr = api(endpoint)
+    base, head = (pr[side]["sha"] for side in ("base", "head"))
+    info = api(f"repos/{repo}/compare/{base}...{head}?per_page=1")
+    files = []
+    for page in api(endpoint + "/files?per_page=100", pages=True):
+        for entry in page:
+            path = entry["filename"]
+            status = {"removed": "deleted", "changed": "modified"}.get(entry["status"], entry["status"])
+            reason = None
+            if not entry.get("patch") and not (status == "renamed" and not entry["changes"]):
+                reason = "GitHub 未提供文本补丁，可能为二进制、权限变更或超大文件"
+            files.append(file_record(path, entry.get("previous_filename", path), status,
+                                     entry.get("patch") or "", reason=reason,
+                                     counts=(entry["additions"], entry["deletions"])))
+    current = api(endpoint)
+    if (base, head) != (current["base"]["sha"], current["head"]["sha"]):
+        raise ValueError("读取期间 PR 已更新，请重试")
+    if len(files) != pr["changed_files"]:
+        raise ValueError("GitHub 文件清单不完整，请在本地使用 --base 对照固定提交")
+    revision = dict(repo=repo, number=int(number), base=base, head=head,
+                    merge_base=info["merge_base_commit"]["sha"], worktree=False)
+    return snapshot(revision, files, pr["title"], f"https://github.com/{repo}/pull/{number}")
+
+
+
 def main():
     cli = argparse.ArgumentParser(description=__doc__)
     mode = cli.add_mutually_exclusive_group(required=True)
+    mode.add_argument("--pr", help="GitHub pull request URL")
     mode.add_argument("--base", help="Review merge-base(base, head)..head")
     mode.add_argument("--worktree", action="store_true", help="Review staged and unstaged edits together")
     cli.add_argument("--head", default="HEAD")
@@ -173,7 +213,7 @@ def main():
     if opt.head != "HEAD" and not opt.base:
         cli.error("--head requires --base")
     try:
-        data = local(opt.repo, opt.base, opt.head, opt.include_untracked)
+        data = github(opt.pr) if opt.pr else local(opt.repo, opt.base, opt.head, opt.include_untracked)
         with opt.output.open("x", encoding="utf-8") as stream:
             json.dump(data, stream, ensure_ascii=False)
         print(data["snapshot_id"], len(data["files"]), "files")
