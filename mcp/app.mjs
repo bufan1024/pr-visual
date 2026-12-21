@@ -1,5 +1,7 @@
 import { App } from '@modelcontextprotocol/ext-apps/app-with-deps';
 
+import { createBridge } from './bridge.mjs';
+
 const app = new App({ name: 'PR Visual', version: '0.3.0' }, {});
 const notice = text => { document.getElementById('app').textContent = text; };
 
@@ -10,6 +12,7 @@ app.ontoolresult = result => {
     notice('宿主未提供完整报告，请打开本地 HTML。');
     return;
   }
+  window.reviewHost = createBridge(app, result.structuredContent?.report_id, data);
   window.renderReview(data);
 };
 app.ontoolcancelled = () => notice('已取消加载。');
