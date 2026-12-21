@@ -49,7 +49,7 @@ def _git(repo: Path, env: dict, *args: str, data: bytes = b"") -> bytes:
 def _source_files(repo, revision, paths, suffixes, env, include_untracked=False):
     """Transfer bounded source text, never paths that an analyzer needs to open."""
     def relevant(path):
-        return (path.endswith(suffixes) or Path(path).name == "go.mod") and not (
+        return (path.endswith(suffixes) or (".go" in suffixes and Path(path).name == "go.mod")) and not (
             _SKIP_DIRS.intersection(Path(path).parts)
         )
 
@@ -124,6 +124,20 @@ def _go(repo, env):
     return [_tool("go", repo, env), "run", str(_HELPERS / "callers.go")]
 
 
+def _typescript(repo, env):
+    # Requiring "typescript" by name could execute the checkout's dependency.
+    supplied = env.get("PR_REVIEW_TYPESCRIPT")
+    if supplied:
+        compiler = Path(supplied)
+    else:
+        tsc = Path(_tool("tsc", repo, env)).resolve()
+        compiler = tsc.parent.parent / "lib" / "typescript.js"
+    if (not compiler.is_absolute() or not compiler.is_file()
+            or compiler.resolve().is_relative_to(repo)):
+        raise FileNotFoundError("typescript")
+    return [_tool("node", repo, env), str(_HELPERS / "callers.cjs"), str(compiler.resolve())]
+
+
 def analyze(repo: Path, revision: str, changes: list[dict], *,
             include_untracked: bool = False) -> tuple[list[dict], list[str]]:
     """Return direct callers of functions intersecting new-side anchors and coverage notes."""
@@ -134,6 +148,9 @@ def analyze(repo: Path, revision: str, changes: list[dict], *,
     analyzers = [
         ("Go", (".go",), _go, "需本机安装 Go 1.20+",
          "使用本仓 AST 与类型信息，未加载外部依赖或筛选构建标签。接口派发可能遗漏。"),
+        ("TypeScript/JS", (".ts", ".tsx", ".js", ".jsx", ".mts", ".cts", ".mjs", ".cjs"),
+         _typescript, "需 Node.js 与仓库外的 TypeScript 编译器",
+         "仅解析快照内可见符号，未读取 tsconfig 路径别名或第三方依赖。动态调用可能遗漏。"),
     ]
     for language, suffixes, command, dependency, limits in analyzers:
         ranges = [
