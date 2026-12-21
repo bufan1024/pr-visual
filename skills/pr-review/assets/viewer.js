@@ -820,21 +820,25 @@
           status.textContent = "请手动复制选中的文本。";
         }
       });
-      const confirm = button("确认发送", async () => {
+      const confirm = button(action === "ask" ? "发送到当前聊天" : "确认发送", async () => {
         confirm.disabled = true;
         question.disabled = true;
-        status.textContent = "正在请求宿主…";
-        let sent;
-        try { sent = await host.request(action, ref, text()); }
-        catch { sent = false; }
-        if (sent) {
-          status.textContent = "已发送，请在当前对话中查看结果。";
-        } else {
-          status.textContent = "未确认送达，请先检查当前对话。需要时可手动复制。";
-          manual.open = true;
+        status.textContent = "正在发送到当前聊天…";
+        let state;
+        try { state = await host.request(action, ref, text()); }
+        catch { state = "unknown"; }
+        if (state === "accepted") {
+          status.textContent = "当前聊天已接收，请在对话中查看回复。";
+          return;
+        }
+        manual.open = true;
+        if (state === "unsupported") status.textContent = "当前宿主不支持直接向聊天发送消息。";
+        else if (state === "invalid") status.textContent = "选区或问题无效，请重新选择。";
+        else if (state === "rejected") {
+          status.textContent = "聊天未接受这条消息。请检查当前对话后重试。";
           question.disabled = false;
           confirm.disabled = false;
-        }
+        } else status.textContent = "未收到发送回执。请先检查当前聊天，避免重复发送。";
       }, "btn primary");
       function text() {
         return action === "ask" ? question.value.trim() : "";
@@ -877,7 +881,8 @@
       if (action === "publish") dialog.append(box("tip",
         "这里只生成草稿。发布需本人在终端用 mcp/publish.mjs 单独预览并确认。正文取自报告，请以终端预览为准。"));
       if (!host?.request) dialog.append(box("secondary", "当前为离线报告，请复制请求到 Agent。"));
-      dialog.append(manual, status, box("row", close, span("spacer"), copy, host?.request && confirm));
+      if (host?.request) manual.append(copy);
+      dialog.append(manual, status, box("row", close, span("spacer"), host?.request ? confirm : copy));
       dialog.onclose = () => dialog.remove();
       root.append(dialog);
       dialog.showModal();

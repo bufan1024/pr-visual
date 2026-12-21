@@ -57,7 +57,7 @@ test('nodes sharing a change have independent selection, preview and confirmed e
       label, status: nodeId === 'send' ? 'modified' : 'added', before: '失败即返回', after: '先重试',
       anchors: [oldAnchor, anchor],
     } });
-    assert.ok(await bridge.request('ask', scope, '何时执行？'));
+    assert.equal(await bridge.request('ask', scope, '何时执行？'), 'accepted');
     assert.equal(messages.length, count + 1);
     assert.equal(messages.at(-1).content[0].text, preview);
   }
@@ -71,12 +71,12 @@ test('a context-only node can be queried without claiming another change or send
   assert.ok(await bridge.context(scope));
   assert.equal(messages.length, 0);
   assert.deepEqual(readRef(context[0].content[0].text), { ...scope, reportId: 'example' });
-  assert.ok(await bridge.request('ask', scope, '入口在哪里？'));
+  assert.equal(await bridge.request('ask', scope, '入口在哪里？'), 'accepted');
   assert.deepEqual(readRef(messages[0].content[0].text), { ...scope, reportId: 'example',
     node: { label: '请求入口', status: 'unchanged', anchors: [] } });
   const offline = createBridge(host({}).app, 'example', graphReport);
   assert.equal(offline.preview('ask', scope, '入口在哪里？'), messages[0].content[0].text);
-  assert.equal(await offline.request('ask', scope, '入口在哪里？'), false);
+  assert.equal(await offline.request('ask', scope, '入口在哪里？'), 'unsupported');
 });
 
 test('node selection rejects stale, unrelated or hidden references and non-read-only actions', async () => {
@@ -90,12 +90,12 @@ test('node selection rejects stale, unrelated or hidden references and non-read-
   ]) {
     const scope = { ...node, ...invalid };
     assert.equal(await bridge.context(scope), false);
-    assert.equal(await bridge.request('ask', scope, 'test'), false);
+    assert.equal(await bridge.request('ask', scope, 'test'), 'invalid');
   }
-  assert.equal(await bridge.request('fix', node, ''), false);
-  assert.equal(await bridge.request('publish', node, ''), false);
-  assert.equal(await bridge.request('ask', node, ' '.repeat(3)), false);
-  assert.equal(await bridge.request('ask', node, 'x'.repeat(3001)), false);
+  assert.equal(await bridge.request('fix', node, ''), 'invalid');
+  assert.equal(await bridge.request('publish', node, ''), 'invalid');
+  assert.equal(await bridge.request('ask', node, ' '.repeat(3)), 'invalid');
+  assert.equal(await bridge.request('ask', node, 'x'.repeat(3001)), 'invalid');
   assert.equal(messages.length + context.length, 0);
 });
 
@@ -121,7 +121,7 @@ test('selection only updates context, an explicit question starts a turn', async
   assert.deepEqual(ref, { head, reportId: 'example', snapshot: 'unique', findingId: 'f1', ...anchor });
   const preview = bridge.preview('ask', selection, '这个问题在修改前是否存在？');
   assert.equal(messages.length, 0);
-  assert.ok(await bridge.request('ask', selection, '这个问题在修改前是否存在？'));
+  assert.equal(await bridge.request('ask', selection, '这个问题在修改前是否存在？'), 'accepted');
   assert.equal(messages[0].content[0].text, preview);
   assert.equal(messages.length, 1);
   assert.match(messages[0].content[0].text, /只读.*\n这个问题/);
@@ -131,28 +131,28 @@ test('selection only updates context, an explicit question starts a turn', async
 test('unknown or stale selections and missing host features fall back safely', async () => {
   const { bridge, messages, context, app } = host();
   for (const invalid of [{ head: 'other' }, { findingId: 'missing' }, { ...anchor, line: 30 }]) {
-    assert.equal(await bridge.request('ask', invalid, 'test'), false);
+    assert.equal(await bridge.request('ask', invalid, 'test'), 'invalid');
     assert.equal(await bridge.context(invalid), false);
   }
   assert.equal(messages.length, 0);
   assert.equal(context.length, 0);
-  assert.equal(await host({}).bridge.request('ask', selection, 'test'), false);
+  assert.equal(await host({}).bridge.request('ask', selection, 'test'), 'unsupported');
   assert.equal(await host({ updateModelContext: { image: {} } }).bridge.context(selection), false);
   app.sendMessage = () => ({ isError: true });
   app.updateModelContext = () => { throw new Error('declined'); };
-  assert.equal(await bridge.request('ask', selection, 'test'), false);
+  assert.equal(await bridge.request('ask', selection, 'test'), 'rejected');
   assert.equal(await bridge.context(selection), false);
 });
 
 test('fix requests are explicit, scoped to one issue and ignore generated commands', async () => {
   const { bridge, messages, app } = host();
-  assert.equal(await bridge.request('fix', {}, ''), false);
-  assert.equal(await bridge.request('fix', { findingId: 'missing' }, ''), false);
+  assert.equal(await bridge.request('fix', {}, ''), 'invalid');
+  assert.equal(await bridge.request('fix', { findingId: 'missing' }, ''), 'invalid');
   const dismissed = createBridge(app, 'example', {
     ...report, findings: [{ ...report.findings[0], origin: 'dismissed' }],
   });
-  assert.equal(await dismissed.request('fix', selection, ''), false);
-  assert.ok(await bridge.request('fix', selection, 'never forward'));
+  assert.equal(await dismissed.request('fix', selection, ''), 'invalid');
+  assert.equal(await bridge.request('fix', selection, 'never forward'), 'accepted');
   assert.equal(messages.length, 1);
   const text = messages[0].content[0].text;
   assert.match(text, /最小修复/);
@@ -170,13 +170,43 @@ test('publish intent only requests a draft from the host', async () => {
   };
   const bridge = createBridge(app, 'example', pr);
   const old = createBridge(app, 'example', { ...pr, findings:[{ ...pr.findings[0], origin:'existing' }] });
-  assert.equal(await old.request('publish', selection, ''), false);
-  assert.equal(await bridge.request('publish', {}, ''), false);
-  assert.ok(await bridge.request('publish', selection, 'never forward'));
+  assert.equal(await old.request('publish', selection, ''), 'invalid');
+  assert.equal(await bridge.request('publish', {}, ''), 'invalid');
+  assert.equal(await bridge.request('publish', selection, 'never forward'), 'accepted');
   assert.equal(messages.length, 1);
   assert.match(messages[0].content[0].text, /草稿.*勿发布/);
   const ref = JSON.parse(messages[0].content[0].text.split('\n').at(-1));
   assert.equal(ref.number, 17);
   assert.equal(ref.base, pr.revision.base);
   assert.doesNotMatch(JSON.stringify(messages), /never forward/);
+});
+
+test('direct asks select one route and never resend after rejection or an uncertain result', async () => {
+  const { app, messages } = host({ message: { text: {} }, experimental: { 'openai/message': {} } });
+  const legacy = [];
+  const openai = { sendFollowUpMessage: async input => { legacy.push(input); } };
+  const review = { ...graphReport, findings: [
+    { id: 'related', change: 'retry', origin: 'uncertain' },
+    { id: 'ignored', change: 'retry', origin: 'dismissed' },
+    { id: 'other', change: 'another', origin: 'introduced' },
+  ] };
+  const bridge = createBridge(app, 'example', review, openai);
+  const question = '第一次失败之后发生了什么？';
+  assert.equal(await bridge.request('ask', node, question), 'accepted');
+  assert.equal(messages.length, 1);
+  assert.deepEqual(messages[0]._meta, { 'openai/message': { target: 'active', send: true } });
+  assert.equal(messages[0].role, 'user');
+  assert.deepEqual(readRef(messages[0].content[0].text).relatedFindingIds, ['related']);
+  app.sendMessage = async () => ({ isError: true });
+  assert.equal(await bridge.request('ask', node, question), 'rejected');
+  app.sendMessage = async () => { throw new Error('timeout'); };
+  assert.equal(await bridge.request('ask', node, question), 'unknown');
+  app.sendMessage = async () => undefined;
+  assert.equal(await bridge.request('ask', node, question), 'unknown');
+  app.getHostCapabilities = () => ({ message: { image: {} } });
+  assert.equal(await bridge.request('ask', node, question), 'unsupported');
+  assert.equal(legacy.length, 0);
+  app.getHostCapabilities = () => ({});
+  assert.equal(await bridge.request('ask', node, question), 'accepted');
+  assert.deepEqual(legacy, [{ prompt: bridge.preview('ask', node, question) }]);
 });
