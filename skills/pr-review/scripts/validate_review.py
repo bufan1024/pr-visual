@@ -1,0 +1,146 @@
+"""PR Visual v2. Validate every user-visible claim against the captured inventory."""
+from __future__ import annotations
+
+import re
+from pathlib import PurePosixPath
+
+from collect_diff import parse_rows, snapshot
+
+VERIFICATION = {"static", "reproduced", "ci", "unverified"}
+ORIGIN = {"introduced", "existing", "uncertain", "dismissed"}
+SHA = re.compile(r"[a-f0-9]{40}(?:[a-f0-9]{24})?")
+ANALYSIS = {"title", "summary", "coverage", "modules", "changes", "findings", "snapshot_id"}
+
+
+def check(ok, msg):
+    if not ok:
+        raise ValueError(msg)
+
+
+def text(s):
+    check(isinstance(s, str) and s.strip(), "expected non-empty text")
+    return s
+
+
+def array(items):
+    check(isinstance(items, list), "expected list")
+    return items
+
+
+def fields(d, *keys):
+    check(isinstance(d, dict), "expected object")
+    for k in keys:
+        text(d.get(k))
+
+
+def index(items):
+    result = {}
+    for d in array(items):
+        fields(d, "id", "title")
+        key = d["id"]
+        check(re.fullmatch(r"[A-Za-z][A-Za-z0-9_.-]{0,79}", key) and
+              key not in {"prototype", "constructor"} and key not in result, "invalid/duplicate id: " + key)
+        result[key] = d
+    return result
+
+
+def inventory(data):
+    rev = data["revision"]
+    fields(rev, "base", "head", "merge_base", "repo")
+    for key in ("base", "head", "merge_base"):
+        check(SHA.fullmatch(rev[key]), "invalid commit")
+    url = data["source_url"]
+    if url or "number" in rev:
+        check(re.fullmatch(r"[\w.-]+/[\w.-]+", rev["repo"]) and
+              type(rev["number"]) is int and rev["number"] > 0 and
+              url == f'https://github.com/{rev["repo"]}/pull/{rev["number"]}', "PR URL mismatch")
+    if rev.get("worktree"):
+        check(not url, "worktree cannot target a PR")
+    files = {}
+    positions = {}
+    for f in array(data["files"]):
+        fields(f, "path", "status", "old_path")
+        for name in (f["path"], f["old_path"]):
+            check(not name.startswith("/") and ".." not in PurePosixPath(name).parts, "invalid file path")
+        key = f["path"]
+        files[key] = f
+        check(f["rows"] == parse_rows(f["patch"]), "diff was modified")
+        if f.get("unavailable"):
+            text(f["unavailable"])
+            check(not f["rows"], "inconsistent skipped file")
+        else:
+            for prefix, kind in [("additions", "add"), ("deletions", "del")]:
+                check(f[prefix] == sum(row["kind"] == kind for row in f["rows"]), "line count mismatch")
+        for r in f["rows"]:
+            for side in ("old", "new"):
+                if r[side] is not None:
+                    positions[key, side, r[side]] = r["kind"]
+    expected = snapshot(rev, data["files"], data["original_title"], url)["snapshot_id"]
+    check(expected == data["snapshot_id"], "snapshot_id mismatch")
+    return files, positions
+
+
+def validate(data):
+    check(data["version"] == 2, "expected PR Visual v2")
+    fields(data, "title", "summary", "snapshot_id")
+    files, positions = inventory(data)
+    coverage = data["coverage"]
+    fields(coverage, "tests")
+    reviewed = array(coverage["reviewed"])
+    skipped = []
+    for item in array(coverage["skipped"]):
+        fields(item, "file", "reason")
+        skipped.append(item["file"])
+    check(sorted(reviewed + skipped) == sorted(files), "reviewed + skipped must cover each file once")
+    check(all(not files[f].get("unavailable") for f in reviewed), "unavailable files cannot be reviewed")
+
+    modules = index(data["modules"])
+    assigned = []
+    for mod in modules.values():
+        fields(mod, "summary")
+        check(array(mod["files"]), "empty module")
+        assigned.extend(mod["files"])
+    check(sorted(assigned) == sorted(files), "assign each file to one module")
+
+    def anchor(a):
+        fields(a, "file", "side")
+        start, end = a["line"], a.get("end_line", a["line"])
+        check(type(start) is int and type(end) is int and 0 < start <= end and
+              end-start <= len(positions), "invalid anchor range")
+        check(a["file"] in reviewed, "anchor outside reviewed files")
+        for n in range(start, end + 1):
+            check((a["file"], a["side"], n) in positions, f"anchor outside patch: {a}")
+        return positions[a["file"], a["side"], start]
+
+    changes = index(data["changes"])
+    for change in changes.values():
+        fields(change, "module", "before", "after")
+        check(change["module"] in modules, "unknown module")
+        check(array(change["anchors"]), "a behavior change needs evidence")
+        for item in change["anchors"]:
+            anchor(item)
+        check(any(a["file"] in modules[change["module"]]["files"] for a in change["anchors"]),
+              "change has no evidence in its module")
+
+    findings = index(data["findings"])
+    for finding in findings.values():
+        fields(finding, "summary", "suggested_fix", "change")
+        check(finding["change"] in changes, "unknown change")
+        check(finding["severity"] in {"P0", "P1", "P2", "P3"}, "invalid priority")
+        check(finding["verification"] in VERIFICATION and finding["origin"] in ORIGIN, "invalid evidence status")
+        check(array(finding["evidence"]) and all(text(x) for x in finding["evidence"]), "missing evidence")
+        if "prompt" in finding:
+            text(finding["prompt"])
+        kind = anchor(finding["anchor"])
+        if finding["origin"] == "introduced":
+            check(kind in {"add", "del"} and finding["verification"] != "unverified",
+                  "new regressions require a changed line and verification")
+    return data
+
+
+def assemble(snap, analysis):
+    unexpected = set(analysis) - ANALYSIS
+    check(not unexpected, f"unexpected analysis fields: {unexpected}")
+    check(analysis.get("snapshot_id") == snap["snapshot_id"], "analysis belongs to another snapshot")
+    data = {**snap, "original_title": snap["title"], **analysis, "version": 2}
+    return validate(data)

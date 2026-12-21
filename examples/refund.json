@@ -1,0 +1,256 @@
+{
+  "revision": {
+    "repo": "demo-billing",
+    "base": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "head": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "merge_base": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "worktree": false
+  },
+  "files": [
+    {
+      "path": "billing/refund.go",
+      "old_path": "billing/refund.go",
+      "status": "modified",
+      "patch": "diff --git a/billing/refund.go b/billing/refund.go\nindex 62cacd5..a2d698f 100644\n--- a/billing/refund.go\n+++ b/billing/refund.go\n@@ -1,20 +1,26 @@\n package billing\n \n import \"sync\"\n \n type Event struct {\n     ID string\n }\n \n type Credits interface {\n     Revoke(id string) error\n }\n \n type Service struct {\n     done sync.Map\n     credits Credits\n }\n \n func (s *Service) HandleRefund(e Event) error {\n-    return s.credits.Revoke(e.ID)\n+    if _, seen := s.done.LoadOrStore(e.ID, true); seen {\n+        return nil\n+    }\n+    if err := s.credits.Revoke(e.ID); err != nil {\n+        return err\n+    }\n+    return nil\n }\n",
+      "rows": [
+        {
+          "kind": "hunk",
+          "old": null,
+          "new": null,
+          "text": "@@ -1,20 +1,26 @@"
+        },
+        {
+          "kind": "context",
+          "old": 1,
+          "new": 1,
+          "text": "package billing"
+        },
+        {
+          "kind": "context",
+          "old": 2,
+          "new": 2,
+          "text": ""
+        },
+        {
+          "kind": "context",
+          "old": 3,
+          "new": 3,
+          "text": "import \"sync\""
+        },
+        {
+          "kind": "context",
+          "old": 4,
+          "new": 4,
+          "text": ""
+        },
+        {
+          "kind": "context",
+          "old": 5,
+          "new": 5,
+          "text": "type Event struct {"
+        },
+        {
+          "kind": "context",
+          "old": 6,
+          "new": 6,
+          "text": "    ID string"
+        },
+        {
+          "kind": "context",
+          "old": 7,
+          "new": 7,
+          "text": "}"
+        },
+        {
+          "kind": "context",
+          "old": 8,
+          "new": 8,
+          "text": ""
+        },
+        {
+          "kind": "context",
+          "old": 9,
+          "new": 9,
+          "text": "type Credits interface {"
+        },
+        {
+          "kind": "context",
+          "old": 10,
+          "new": 10,
+          "text": "    Revoke(id string) error"
+        },
+        {
+          "kind": "context",
+          "old": 11,
+          "new": 11,
+          "text": "}"
+        },
+        {
+          "kind": "context",
+          "old": 12,
+          "new": 12,
+          "text": ""
+        },
+        {
+          "kind": "context",
+          "old": 13,
+          "new": 13,
+          "text": "type Service struct {"
+        },
+        {
+          "kind": "context",
+          "old": 14,
+          "new": 14,
+          "text": "    done sync.Map"
+        },
+        {
+          "kind": "context",
+          "old": 15,
+          "new": 15,
+          "text": "    credits Credits"
+        },
+        {
+          "kind": "context",
+          "old": 16,
+          "new": 16,
+          "text": "}"
+        },
+        {
+          "kind": "context",
+          "old": 17,
+          "new": 17,
+          "text": ""
+        },
+        {
+          "kind": "context",
+          "old": 18,
+          "new": 18,
+          "text": "func (s *Service) HandleRefund(e Event) error {"
+        },
+        {
+          "kind": "del",
+          "old": 19,
+          "new": null,
+          "text": "    return s.credits.Revoke(e.ID)"
+        },
+        {
+          "kind": "add",
+          "old": null,
+          "new": 19,
+          "text": "    if _, seen := s.done.LoadOrStore(e.ID, true); seen {"
+        },
+        {
+          "kind": "add",
+          "old": null,
+          "new": 20,
+          "text": "        return nil"
+        },
+        {
+          "kind": "add",
+          "old": null,
+          "new": 21,
+          "text": "    }"
+        },
+        {
+          "kind": "add",
+          "old": null,
+          "new": 22,
+          "text": "    if err := s.credits.Revoke(e.ID); err != nil {"
+        },
+        {
+          "kind": "add",
+          "old": null,
+          "new": 23,
+          "text": "        return err"
+        },
+        {
+          "kind": "add",
+          "old": null,
+          "new": 24,
+          "text": "    }"
+        },
+        {
+          "kind": "add",
+          "old": null,
+          "new": 25,
+          "text": "    return nil"
+        },
+        {
+          "kind": "context",
+          "old": 20,
+          "new": 26,
+          "text": "}"
+        }
+      ],
+      "additions": 7,
+      "deletions": 1
+    }
+  ],
+  "title": "退款通知去重与额度回收",
+  "source_url": "",
+  "snapshot_id": "edf93a71e8ad00575ae659b34194eb146508bdad24d7f6a72bd3fd2aeb34d2e7",
+  "original_title": "虚构 PR #42",
+  "summary": "增加进程内事件去重。成功后的重复回调会被跳过，但首次回收失败也会被记成成功，重试无法恢复。",
+  "coverage": {
+    "reviewed": [
+      "billing/refund.go"
+    ],
+    "skipped": [],
+    "tests": "示例 · 仅静态分析，未运行测试"
+  },
+  "modules": [
+    {
+      "id": "refund",
+      "title": "退款处理",
+      "summary": "用事件 ID 判断是否需要回收额度。",
+      "files": [
+        "billing/refund.go"
+      ]
+    }
+  ],
+  "changes": [
+    {
+      "id": "dedup",
+      "module": "refund",
+      "title": "新增事件去重",
+      "before": "每次投递都执行额度回收。",
+      "after": "首次回收前就标记已处理，后续请求直接返回成功。",
+      "anchors": [
+        {
+          "file": "billing/refund.go",
+          "side": "new",
+          "line": 19,
+          "end_line": 23
+        },
+        {
+          "file": "billing/refund.go",
+          "side": "old",
+          "line": 19
+        }
+      ]
+    }
+  ],
+  "findings": [
+    {
+      "id": "early-claim",
+      "change": "dedup",
+      "severity": "P1",
+      "title": "首次回收失败后，重试被错误跳过",
+      "origin": "introduced",
+      "verification": "static",
+      "summary": "额度服务首次调用失败后，同一进程会错误确认后续重试。",
+      "evidence": [
+        "第 19 行先执行 LoadOrStore 写入事件 ID。",
+        "第 23 行返回错误时未清除该标记。",
+        "相同事件重试时第 20 行直接返回成功。原逻辑会再次执行 Revoke。"
+      ],
+      "suggested_fix": "让额度服务按事件 ID 幂等处理，并把标记与额度变更一起提交。增加首次失败、重试成功、再次投递的回归测试。",
+      "anchor": {
+        "file": "billing/refund.go",
+        "side": "new",
+        "line": 19
+      }
+    }
+  ],
+  "version": 2
+}

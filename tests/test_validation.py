@@ -1,0 +1,54 @@
+import copy
+import json
+import sys
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "skills/pr-review/scripts"))
+from validate_review import validate, assemble
+
+
+def fixture():
+    return json.loads((ROOT / "examples/refund.json").read_text(encoding="utf-8"))
+
+
+class ReviewTest(unittest.TestCase):
+    def setUp(self):
+        self.data = fixture()
+        self.issue = self.data["findings"][0]
+
+    def test_valid_and_empty(self):
+        validate(self.data)
+        self.data.update(findings=[], changes=[], scenarios=[], graph={"nodes": [], "edges": []})
+        validate(self.data)
+
+    def test_new_bug_requires_edited_line(self):
+        for line in [18, 0, 99]:
+            self.issue["anchor"]["line"] = line
+            with self.assertRaises(ValueError):
+                validate(self.data)
+        self.issue["anchor"].update(side="old", line=19)
+        validate(self.data)
+
+    def test_missing_coverage(self):
+        self.data["coverage"]["reviewed"] = []
+        with self.assertRaises(ValueError):
+            validate(self.data)
+
+    def test_duplicate_module_assignment(self):
+        self.data["modules"].append(dict(self.data["modules"][0], id="other"))
+        with self.assertRaises(ValueError):
+            validate(self.data)
+
+    def test_stale_analysis(self):
+        with self.assertRaises(ValueError):
+            assemble(self.data, dict(snapshot_id="old"))
+        self.data["revision"]["head"] = "c"*40
+        with self.assertRaises(ValueError):
+            validate(self.data)
+
+    def test_altered_source(self):
+        self.data["files"][0]["rows"][1]["text"] = "invented"
+        with self.assertRaises(ValueError):
+            validate(self.data)
