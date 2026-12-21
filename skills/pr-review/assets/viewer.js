@@ -70,7 +70,11 @@
     const reviewed = new Set(list(coverage.reviewed));
     const paths = new Map(files.map(f => [f.path, f]));
     const countsFor = m => list(m.files).map(path => paths.get(path)).filter(Boolean);
-    const tabs = new Map([["overview", ["概览", overview]]]);
+    const tabs = new Map([
+      ["overview", ["概览", overview]],
+      ["findings", ["审查问题", findingsView]],
+      ["diff", ["代码 Diff", diffView]]
+    ]);
     let tab = "overview";
     let group;
     let cleanup;
@@ -93,6 +97,9 @@
     }
     function changeModule(id) {
       group = modules.find(item => item.id === id);
+      selectedRisk = null;
+      selectedPath = null;
+      anchor = null;
       go();
     }
     function draw() {
@@ -133,7 +140,7 @@
       const reason = skipped.get(file.path);
       const status = reason || !reviewed.has(file.path) ? "未覆盖" : "已审查";
       return box("file",
-        box("row", span("kind", label(file.status)), span("path", file.path),
+        box("row", span("kind", label(file.status)), button(file.path, () => openFile(file.path), "path link"),
           span("spacer"), counts([file]), span(status === "未覆盖" ? "amber" : "secondary", status)),
         file.old_path && file.old_path !== file.path && box("secondary path", "原路径 " + file.old_path),
         reason && box("secondary", reason));
@@ -159,9 +166,150 @@
           el("p", "", group ? group.summary : data.summary || "未提供摘要")), stats),
         box("coverage", span("eyebrow", "验证"), coverage.tests || "未提供测试结果",
           checked < batch.length && span("amber", "未覆盖 " + (batch.length - checked) + " 个文件")),
+        active().length > 0 && box("panel", heading("优先关注", active().length),
+          active().slice(0, 3).map(f => riskLink(f)),
+          active().length > 3 && button("查看全部问题 →", () => go("findings"), "module link")),
         box("columns", modules.length && moduleList(),
           box("panel wide", heading("文件清单", batch.length),
             batch.length ? batch.map(fileRow) : empty("没有匹配的文件"))));
+    }
+
+    // Evidence and diff share a single file index from the renderer.
+    const badge = risk => span("severity " + risk.severity, risk.severity);
+    const where = a => a.file + ":" + a.line + (a.end_line ? "–" + a.end_line : "");
+    let selectedRisk, selectedPath, anchor;
+    let severity = "", origin = "", fileMode = "all";
+    function openFile(path, focus = null) {
+      if (!shownFiles().some(f => f.path === path)) group = null;
+      selectedPath = path;
+      anchor = focus;
+      fileMode = "all";
+      go("diff");
+    }
+    function openRisk(f) {
+      if (!risks().includes(f)) group = null;
+      selectedRisk = f;
+      origin = severity = "";
+      go("findings");
+    }
+    function riskLink(f) {
+      return button([badge(f), el("strong", "", f.title), span("secondary", label(f.origin)),
+        span("spacer"), f.anchor && span("path", where(f.anchor)), span("link", "→")],
+        () => openRisk(f), "row tile");
+    }
+    function evidence(a) {
+      if (!a) return null;
+      const name = where(a) + (a.side === "old" ? " · 改前" : " · 改后");
+      return paths.has(a.file) ? button(name, () => openFile(a.file, a), "link path") : span("path", name);
+    }
+    function riskDetail(f) {
+      const change = changes.find(c => c.id === f.change);
+      return el("article", "panel pad prose",
+        box("row", badge(f), span("kind", label(f.origin)), span("kind", label(f.verification))),
+        el("h3", "", f.title), el("p", "", f.summary),
+        change && box("behavior", box("", span("eyebrow", "改动前"), el("p", "", change.before)),
+          box("", span("eyebrow", "改动后"), el("p", "", change.after))),
+        box("row", evidence(f.anchor), list(change?.anchors)
+          .filter(a => !f.anchor || a.line !== f.anchor.line || a.file !== f.anchor.file || a.side !== f.anchor.side)
+          .map(evidence)),
+        list(f.evidence).length > 0 && box("", el("strong", "", "审查依据"),
+          el("ul", "", f.evidence.map(note => el("li", "", note)))),
+        f.suggested_fix && box("tip", el("strong", "", "修复建议"), el("p", "", f.suggested_fix)));
+    }
+    function findingsView() {
+      const batch = risks().filter(f => (!severity || f.severity === severity) &&
+        (!origin ? !["existing","dismissed"].includes(f.origin) : f.origin === origin || origin === "*"));
+      const current = batch.includes(selectedRisk) ? selectedRisk : batch[0];
+      const filters = box("row",
+        select("问题来源", [["","本次引入与待核实"], ["*", "所有记录"],
+          ...["introduced","uncertain","existing","dismissed"].map(k => [k, label(k)])],
+          origin, v => { origin = v; draw(); }),
+        select("风险级别", [["","全部级别"], ...["P0","P1","P2","P3"].map(k => [k,k])],
+          severity, v => { severity = v; draw(); }),
+        span("secondary", "共 " + batch.length + " 条"));
+      const menu = box("panel", batch.map(f =>
+        choice([badge(f), " ", f.title], f === current, () => { selectedRisk = f; draw(); }, "module")));
+      return box("stack", filters, current ?
+        box("columns", menu, box("wide", riskDetail(current))) :
+        empty("当前筛选未列出问题。请结合文件覆盖和验证状态判断。"));
+    }
+    function sourceLink(file, a) {
+      const repo = revision.repo;
+      const old = a?.side === "old" || file.status === "deleted";
+      const ref = old ? revision.merge_base || revision.base : revision.head;
+      const path = (old && file.old_path) || file.path;
+      if (!/^[\w.-]+\/[\w.-]+$/.test(repo || "") || !/^[0-9a-f]{40,64}$/i.test(ref || "")) return null;
+      const url = "https://github.com/" + repo + "/blob/" + ref + "/" +
+        path.split("/").map(encodeURIComponent).join("/") + (a ? "#L" + a.line : "");
+      return external(url, old ? "改前源码" : "改后源码");
+    }
+    function diffView() {
+      const batch = shownFiles();
+      const file = batch.find(f => f.path === selectedPath) || batch[0];
+      if (!file) return empty("没有匹配的文件");
+      const focus = file.path === anchor?.file ? anchor : null;
+      const menu = box("panel choice-list", heading("变更文件", batch.length),
+        batch.map(f => choice([span("path", f.path), " ", counts([f])], file === f,
+          () => openFile(f.path), "module")));
+      const tools = box("row pad", el("strong", "path", file.path), counts([file]),
+        span("spacer"), select("代码视图", [["all","统一 Diff"], ["old","仅改前"], ["new","仅改后"]],
+          fileMode, value => { fileMode = value; draw(); }),
+        sourceLink(file, focus || (fileMode === "old" ? { side: "old" } : null)));
+      const body = diffRows(file, focus);
+      return box("columns", menu, box("panel wide", tools,
+        skipped.has(file.path) && box("notice", skipped.get(file.path)),
+        file.old_path && file.old_path !== file.path && box("notice path", "原路径 " + file.old_path),
+        body));
+    }
+    function diffRows(file, focus) {
+      const rows = list(file.rows).filter(r => !(fileMode === "old" && r.kind === "add" ||
+        fileMode === "new" && r.kind === "del"));
+      if (!rows.length) return empty(label(file.status) + " · 没有可显示的文本差异");
+      const code = box("code");
+      const byLine = new Map();
+      for (const f of findings) {
+        const a = f.anchor;
+        if (a?.file !== file.path || f.origin === "dismissed") continue;
+        const key = a.side + a.line;
+        if (!byLine.has(key)) byLine.set(key, []);
+        byLine.get(key).push(f);
+      }
+      const related = row => [...(byLine.get("old" + row.old) || []), ...(byLine.get("new" + row.new) || [])];
+      const marked = row => focus && row[focus.side] != null &&
+        row[focus.side] >= focus.line && row[focus.side] <= (focus.end_line || focus.line);
+      const visible = new Set();
+      rows.forEach((row, i) => {
+        if (row.kind !== "context" || marked(row) || related(row).length) {
+          for (let j = i - 3; j <= i + 3; j++) visible.add(j);
+        }
+      });
+      let target;
+      function line(row) {
+        const sign = row.kind === "add" ? "+" : row.kind === "del" ? "−" : " ";
+        const node = box("line " + row.kind + (marked(row) ? " highlight" : ""),
+          span("", row.old), span("", row.new), span("", sign), el("code", "", row.text));
+        if (!target && marked(row)) target = node;
+        return node;
+      }
+      for (let i = 0; i < rows.length;) {
+        if (visible.has(i)) {
+          const row = rows[i++];
+          code.append(line(row));
+          for (const f of related(row)) code.append(riskLink(f));
+        } else {
+          const start = i;
+          while (i < rows.length && !visible.has(i)) i++;
+          const omitted = rows.slice(start, i);
+          const expand = button("展开 " + omitted.length + " 行上下文", () => {
+            const fragment = document.createDocumentFragment();
+            for (const row of omitted) fragment.append(line(row));
+            expand.replaceWith(fragment);
+          }, "expand");
+          code.append(expand);
+        }
+      }
+      if (target) afterDraw = () => requestAnimationFrame(() => target.scrollIntoView({block:"center"}));
+      return code;
     }
     draw();
   };
