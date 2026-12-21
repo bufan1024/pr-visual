@@ -76,3 +76,13 @@ class ReviewTest(unittest.TestCase):
         case["before_path"] = ["guard"]
         with self.assertRaisesRegex(ValueError, "unavailable"):
             validate(self.data)
+
+    def test_caller_validation(self):
+        row = dict(file="orders.go", line=3, caller="submit", callee="refund", changed=False,
+                   change=self.data["changes"][0]["id"], confidence="resolved", language="Go")
+        self.data["impact"] = [row]
+        validate(self.data)
+        for invalid in [dict(file="../other"), dict(line=0), dict(confidence="trace"), dict(change="other")]:
+            self.data["impact"] = [{**row, **invalid}]
+            with self.assertRaises(ValueError):
+                validate(self.data)

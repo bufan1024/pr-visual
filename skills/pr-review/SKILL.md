@@ -35,4 +35,6 @@ Read [the analysis contract](references/review-schema.md) and author `$D/analysi
 python3 -I "$S/review.py" build --snapshot "$D/snapshot.json" --analysis "$D/analysis.json" --output "$D/review.json"
 ```
 
+When a local repository contains the exact head and Go is in scope, add `--impact-repo "$REPO_ROOT"` to build. This optional step scans direct callers at new-side anchors. For worktrees, the snapshot must still match. Inspect `impact` and `impact_notes` before delivery. Check important uncovered callers manually and revise the analysis if needed. Treat missing results as inconclusive.
+
 Fix validation errors in the analysis. Never alter collected code to satisfy validation. Return a short assessment with file and line evidence, coverage gaps, test status and an absolute link to the generated HTML. Keep the report local. Do not post, publish, merge or apply fixes without a separate explicit request.

@@ -54,6 +54,8 @@ def inventory(data):
         check(re.fullmatch(r"[\w.-]+/[\w.-]+", rev["repo"]) and
               type(rev["number"]) is int and rev["number"] > 0 and
               url == f'https://github.com/{rev["repo"]}/pull/{rev["number"]}', "PR URL mismatch")
+    check(isinstance(rev.get("worktree", False), bool) and
+          isinstance(rev.get("include_untracked", False), bool), "invalid scope")
     if rev.get("worktree"):
         check(not url, "worktree cannot target a PR")
     files = {}
@@ -145,6 +147,16 @@ def validate(data):
         for key in array(item["findings"]):
             check(key in findings and findings[key]["change"] in item["changes"],
                   "scenario links an unrelated finding")
+    for call in array(data.get("impact", [])):
+        fields(call, "file", "caller", "callee", "language", "change")
+        check(call["change"] in changes and type(call["line"]) is int and call["line"] > 0,
+              "unknown caller location or change")
+        path = PurePosixPath(call["file"])
+        check(not path.is_absolute() and ".." not in path.parts and bool(path.parts), "invalid caller path")
+        check(type(call["changed"]) is bool and call["confidence"] in {"resolved", "inferred"},
+              "invalid caller classification")
+    for note in array(data.get("impact_notes", [])):
+        text(note)
     validate_graph(data.get("graph", {}), changes, scenarios)
     return data
 

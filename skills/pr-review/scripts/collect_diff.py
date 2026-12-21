@@ -155,7 +155,8 @@ def local(repo, base=None, head="HEAD", include_untracked=False):
     if include_untracked:
         files.extend(untracked(repo))
     return snapshot(dict(repo=repo.name, base=base_sha, head=head_sha, merge_base=start,
-                         worktree=not bool(base)), files)
+                         worktree=not bool(base), include_untracked=include_untracked,
+                         repo_id=hashlib.sha256(os.fsencode(repo.resolve())).hexdigest()), files)
 
 
 

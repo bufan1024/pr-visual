@@ -5,6 +5,7 @@ import argparse
 import json
 import os
 import sys
+import subprocess
 from pathlib import Path
 
 # The installed skill is the source of helpers, never the reviewed checkout.
@@ -54,6 +55,25 @@ def save(path, value):
     print(path.absolute())
 
 
+def add_callers(data, repo):
+    from collect_diff import local
+    from impact import analyze
+
+    rev = data["revision"]
+    untracked = rev.get("include_untracked", False)
+
+    def verify():
+        if rev.get("worktree") and local(repo, include_untracked=untracked)["snapshot_id"] != data["snapshot_id"]:
+            raise ValueError("working tree changed or wrong source directory, collect again")
+
+    verify()
+    version = "WORKTREE" if rev.get("worktree") else rev["head"]
+    calls, notes = analyze(repo, version, data["changes"], include_untracked=untracked)
+    verify()
+    data.update(impact=calls, impact_notes=notes)
+    validate(data)
+
+
 def main():
     cli = argparse.ArgumentParser(description=__doc__)
     commands = cli.add_subparsers(dest="action", required=True)
@@ -67,6 +87,7 @@ def main():
     build.add_argument("--snapshot", required=True)
     build.add_argument("--analysis", required=True)
     build.add_argument("--output", type=Path, required=True, help="New .json report path. HTML goes alongside it.")
+    build.add_argument("--impact-repo", type=Path, help="Analyze direct callers in this local repository root")
     opts = cli.parse_args()
     os.umask(0o077)
     try:
@@ -76,6 +97,8 @@ def main():
             if opts.output.suffix != ".json" or opts.output.with_suffix(".html").exists():
                 cli.error("choose a new .json path and leave the matching .html free")
             data = assemble(read(opts.snapshot), read(opts.analysis))
+            if opts.impact_repo:
+                add_callers(data, opts.impact_repo)
             html = shell(data)
             save(opts.output, json.dumps(data, ensure_ascii=False, indent=2, allow_nan=False) + "\n")
             save(opts.output.with_suffix(".html"), html)
@@ -85,7 +108,7 @@ def main():
                 print(json.dumps(data, ensure_ascii=False, allow_nan=False))
             else:
                 save(opts.output, shell(data))
-    except (ValueError, TypeError, KeyError, OSError, AttributeError) as exc:
+    except (subprocess.CalledProcessError, ValueError, TypeError, KeyError, OSError, AttributeError) as exc:
         cli.error(f"report rejected: {exc}")
 
 

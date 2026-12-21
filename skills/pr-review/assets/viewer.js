@@ -76,6 +76,7 @@
       ["scenarios", ["场景对比", scenarioView]],
       ["findings", ["审查问题", findingsView]],
       ["diff", ["代码 Diff", diffView]],
+      ["impact", ["影响范围", impactView]],
       ["notes", ["本地笔记", notesView]]
     ]);
     let tab = "overview";
@@ -100,6 +101,7 @@
     }
     function changeModule(id) {
       group = modules.find(item => item.id === id);
+      impactChange = "";
       selectedScenario = null;
       currentNode = null;
       selectedRisk = null;
@@ -173,6 +175,7 @@
         box("coverage", span("eyebrow", "验证"), coverage.tests || "未提供测试结果",
           checked < batch.length && span("amber", "未覆盖 " + (batch.length - checked) + " 个文件")),
         nodes.length > 0 && graphPanel(null, true),
+        list(data.impact).length > 0 && button("查看调用分析 →", () => showImpact(""), "link"),
         changeSummary(),
         active().length > 0 && box("panel", heading("优先关注", active().length),
           active().slice(0, 3).map(f => riskLink(f)),
@@ -449,6 +452,8 @@
             version !== "before" && box("", span("eyebrow", "改动后"), el("p", "", c.after)),
             box("row", list(c.anchors).map(evidence))) :
             box("secondary", "该节点仅提供流程上下文。"),
+          linked(n) && list(data.impact).some(a => a.change === n.change) &&
+            button("查看调用方 →", () => showImpact(n.change), "link"),
           ...relatedRows);
       }
       const initial = visible.includes(currentNode) && marked(currentNode) ? currentNode :
@@ -626,6 +631,44 @@
         box("secondary", "笔记与已读状态仅用于当前快照。导入会合并已读文件，同一文件优先保留本地笔记。"),
         feedback),
         box("panel", shownFiles().map(f => noteEditor(f.path, true))));
+    }
+
+    let impactChange = "";
+    let onlyUntouched = false;
+    function showImpact(id) {
+      if (group && id && !changes.some(c => c.id === id && c.module === group.id)) group = null;
+      impactChange = id;
+      onlyUntouched = false;
+      go("impact");
+    }
+    function impactView() {
+      const calls = subset(list(data.impact), "change");
+      const available = changes.filter(c => calls.some(a => a.change === c.id));
+      const batch = calls.filter(c => (!impactChange || c.change === impactChange) &&
+        (!onlyUntouched || !c.changed));
+      const menu = select("关联变更", [["","全部变更"], ...available.map(c => [c.id,c.title])],
+        impactChange, value => { impactChange = value; draw(); });
+      function row(call) {
+        const file = paths.get(call.file);
+        const anchor = {file:call.file,side:"new",line:call.line};
+        const visible = list(file?.rows).some(r => r.new === call.line);
+        return box("tile",
+          box("row", span("kind", call.language), el("strong", "path", call.caller),
+            "→", el("strong", "path", call.callee), span("spacer"),
+            span(call.changed ? "secondary" : "amber", call.changed ? "调用方涉及变更" : "调用方未见变更"),
+            span("kind", call.confidence === "resolved" ? "静态解析" : "推断")),
+          box("row actions", visible ? evidence(anchor) : span("path", where(anchor)),
+            !visible && sourceLink({ path:call.file }, anchor),
+            list(changes.find(c => c.id === call.change)?.anchors).map(evidence)));
+      }
+      return box("stack",
+        box("row", menu, choice("仅未见变更的调用方", onlyUntouched,
+          () => { onlyUntouched = !onlyUntouched; draw(); }, "btn")),
+        box("panel", heading("直接调用", batch.length),
+          batch.length ? batch.map(row) : empty("没有可展示的调用记录，仍可能存在未识别的路径。")),
+        box("panel pad prose", el("strong", "", "分析边界"),
+          list(data.impact_notes).length ? data.impact_notes.map(note => el("p", "secondary", note)) :
+            box("secondary", "报告未附加扫描范围。请结合原始代码复核。")));
     }
     draw();
   };
