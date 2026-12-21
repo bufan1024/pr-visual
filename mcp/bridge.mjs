@@ -2,12 +2,53 @@ const fields = {
   findingId: 'findings', moduleId: 'modules', scenarioId: 'scenarios', changeId: 'changes',
 };
 
+// A change may describe several nodes. Resolve the selected node first and
+// rebuild the linked evidence from the report, never from widget input.
+function selectedNode(review, selection, value, withEvidence) {
+  const { nodeId, mode, scenarioId, changeId, moduleId } = selection;
+  const node = review.graph?.nodes?.find(n => n.id === nodeId);
+  if (!node || !['before', 'after', 'compare'].includes(mode) ||
+      (mode === 'before' && node.status === 'added') || (mode === 'after' && node.status === 'removed') ||
+      selection.findingId != null || selection.file != null) return;
+  const change = node.change && review.changes?.find(c => c.id === node.change);
+  if ((node.change && !change) || (changeId != null && changeId !== change?.id) ||
+      (moduleId != null && moduleId !== change?.module)) return;
+  if (scenarioId != null) {
+    const scenario = review.scenarios?.find(s => s.id === scenarioId);
+    if (!scenario) return;
+    const { before_path: before = [], after_path: after = [] } = scenario;
+    if (!((mode !== 'after' && before.includes(nodeId)) || (mode !== 'before' && after.includes(nodeId)) ||
+        (!before.length && !after.length && change && scenario.changes.includes(change.id)))) return;
+    value.scenarioId = scenarioId;
+  }
+  Object.assign(value, { nodeId, mode });
+  if (change) Object.assign(value, { changeId: change.id, moduleId: change.module });
+  if (withEvidence) {
+    const anchors = [];
+    for (const side of ['old', 'new']) {
+      const anchor = change?.anchors?.find(a => a.side === side);
+      if (!anchor || anchor.file.length > 512 || !Number.isSafeInteger(anchor.line) || anchor.line <= 0) continue;
+      const entry = review.files.find(file => file.path === anchor.file);
+      if (entry?.rows?.some(row => row[side] === anchor.line)) {
+        anchors.push({ file: entry.path, side, line: anchor.line });
+      }
+    }
+    value.node = { label: node.label.slice(0, 120), status: node.status,
+      before: change?.before.slice(0, 350), after: change?.after.slice(0, 350), anchors };
+  }
+  return value;
+}
+
 // Only send identifiers from this report. Drop arbitrary object properties,
 // HTML, fix suggestions and source lines when updating model context.
-function selected(reportId, review, selection) {
+function selected(reportId, review, selection, withEvidence = false) {
   const { head } = review.revision;
-  if (selection.head && selection.head !== head) return;
+  if (!selection || (selection.head != null && selection.head !== head) ||
+      (selection.snapshot != null && selection.snapshot !== review.snapshot_id)) return;
   const value = { reportId, repo: review.revision.repo, head, snapshot: review.snapshot_id };
+  if (selection.nodeId !== undefined || selection.mode !== undefined) {
+    return selectedNode(review, selection, value, withEvidence);
+  }
   for (const [key, collection] of Object.entries(fields)) {
     const id = selection[key];
     if (!id) continue;
@@ -38,10 +79,10 @@ const timeout = { timeout: 5000 };
 
 export function createBridge(app, reportId, review) {
   function preview(action, selection, question) {
-    const ref = selected(reportId, review, selection);
-    if (!ref) return;
+    const ref = selected(reportId, review, selection, action === 'ask');
+    if (!ref || (ref.nodeId && action !== 'ask')) return;
     let prompt;
-    if (action === 'ask' && question?.trim()) {
+    if (action === 'ask' && typeof question === 'string' && question.length <= 3000 && question.trim()) {
       prompt = '只读复核以下选区，检查当前版本和报告一致，说明证据，勿修改或发布。\n' + question;
     } else if (action === 'publish') {
       const finding = review.findings.find(f => f.id === ref.findingId);

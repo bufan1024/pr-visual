@@ -28,10 +28,14 @@ test('stdio serves one trusted app and a validated refund report', async t => {
   const { tools } = await client.listTools();
   assert.deepEqual(tools.map(x => x.name).sort(), ['get_review_evidence', 'show_review']);
   assert.ok(tools.every(tool => tool.annotations.readOnlyHint));
-  const uri = tools.find(tool => tool.name === 'show_review')._meta.ui.resourceUri;
+  const meta = tools.find(tool => tool.name === 'show_review')._meta;
+  assert.equal(meta['openai/ui'].preferredModelDisplayMode, 'inline');
+  const uri = meta.ui.resourceUri;
   assert.match(uri, /^ui:\/\/pr-visual\//);
   const { contents: [resource] } = await client.readResource({ uri });
   assert.equal(resource.mimeType, RESOURCE_MIME_TYPE);
+  assert.deepEqual(resource._meta.ui.availableDisplayModes, ['inline']);
+  assert.deepEqual(resource._meta['openai/ui'], { availableDisplayModes: ['inline'], preferredDisplayMode: 'inline' });
   assert.ok(resource.text.includes("renderReview"));
   assert.ok(resource.text.includes("ui/initialize"));
   assert.ok(!/<!--MCP_BRIDGE-->|ARBITRARY HTML MUST NOT LOAD/.test(resource.text));
@@ -96,6 +100,7 @@ async function openInHost(html, result) {
   const bridge = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].at(-1)[1];
   const { promise, resolve, reject } = Promise.withResolvers();
   const methods = [];
+  const classes = new Set();
   let receive;
   const reply = message => queueMicrotask(() => receive({
     source: window.parent, data: { jsonrpc: '2.0', ...message },
@@ -119,13 +124,14 @@ async function openInHost(html, result) {
     },
   };
   runInNewContext(bridge, {
-    window, document: { getElementById() { return {}; }, documentElement: { style: {} }, body: {} },
+    window, document: { getElementById() { return {}; }, documentElement: { classList: classes, style: {} }, body: {} },
     URL, TextEncoder, TextDecoder, AbortController, AbortSignal, CustomEvent, Event, EventTarget,
     ResizeObserver: class { observe() {} }, requestAnimationFrame() {},
     setTimeout, clearTimeout, queueMicrotask, structuredClone, crypto,
   }, { contextCodeGeneration: { strings: false, wasm: false } });
   const timer = setTimeout(() => reject(new Error('No report rendered')), 3000);
   const review = await promise.finally(() => clearTimeout(timer));
+  assert.ok(classes.has('mcp-inline'));
   assert.equal(review.snapshot_id, result._meta.review.snapshot_id);
   assert.deepEqual(methods, ['ui/initialize', 'ui/notifications/initialized']);
   return { host: window.reviewHost, methods, review };

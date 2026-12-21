@@ -80,7 +80,7 @@
       ["notes", ["本地笔记", notesView]]
     ]);
     if (data.incremental) tabs.set("updates", ["增量复核", updatesView]);
-    let tab = "overview";
+    let tab = window.reviewHost && list(data.graph?.nodes).length ? "graph" : "overview";
     let group;
     let cleanup;
     let afterDraw;
@@ -98,6 +98,7 @@
     function go(next = tab) {
       tab = next;
       draw();
+      root.scrollTop = 0;
       window.scrollTo(0, 0);
     }
     function changeModule(id) {
@@ -458,11 +459,15 @@
           if (center) cy.center(element);
         }
         const c = linked(n);
-        if (user && c) share({ change:c, scenario:s });
+        const onPath = route.has(id) || (!s?.before_path?.length && !s?.after_path?.length &&
+          c && s?.changes?.includes(c.id));
+        const scope = { node:n, mode:version, change:c, scenario:onPath ? s : undefined };
+        if (user) share(scope);
         const related = defects(n);
         const relatedRows = related.map(f => button([badge(f), " ", f.title], () => openRisk(f), "risk-node"));
         detail.replaceChildren(
-          box("row", span("kind " + n.status, graphNames.get(n.status)), el("strong", "", n.label)),
+          box("row", span("kind " + n.status, graphNames.get(n.status)), span("spacer"), agentControls(scope)),
+          box("", el("strong", "", n.label)),
           c ? box("prose",
             el("strong", "", c.title),
             version !== "after" && box("", span("eyebrow", "改动前"), el("p", "", c.before)),
@@ -471,7 +476,7 @@
             box("secondary", "该节点仅提供流程上下文。"),
           ...(c && list(data.impact).some(a => a.change === n.change) ?
             [button("查看调用方 →", () => showImpact(n.change), "link")] : []),
-          ...relatedRows, ...(c ? [agentControls({ change:c, scenario:s })] : []));
+          ...relatedRows);
       }
       const initial = visible.includes(currentNode) && marked(currentNode) ? currentNode :
         visible.find(n => marked(n) && defects(n).length) ||
@@ -754,11 +759,12 @@
 
     // Selection changes send identifiers only. Actions require an explicit confirmation.
     const host = window.reviewHost;
-    function selection({ finding, change, scenario, moduleId, file, focus }) {
+    function selection({ finding, change, scenario, moduleId, file, focus, node, mode }) {
       const c = change || (finding && changes.find(item => item.id === finding.change));
       const a = finding?.anchor || focus;
       return {
-        head:revision.head, moduleId:c?.module || moduleId || group?.id,
+        head:revision.head, moduleId:c?.module || moduleId || (node ? undefined : group?.id),
+        ...(node && { nodeId:node.id, mode, snapshot:data.snapshot_id }),
         changeId:c?.id, findingId:finding?.id, scenarioId:scenario?.id,
         file:a?.file || file, side:a?.side, line:a?.line
       };
@@ -781,18 +787,19 @@
         }
       }
       return box("row", actions.map(([action, name, details]) =>
-        button(name, () => promptAgent(scope, action, name, details))));
+        button(name, () => promptAgent(scope, action, name, details), scope.node ? "btn primary" : "btn")));
     }
     function promptAgent(scope, action, name, details) {
       const ref = selection(scope);
-      const heading = scope.finding?.title || scope.change?.title || scope.scenario?.title || scope.file;
+      const heading = scope.node?.label || scope.finding?.title || scope.change?.title || scope.scenario?.title || scope.file;
       const dialog = el("dialog", "agent prose");
       dialog.setAttribute("aria-label", name);
       const status = box("secondary");
       status.setAttribute("role","status");
       const question = el("textarea", "");
       question.setAttribute("aria-label", "追问内容");
-      question.value = "请对照改动前后的代码，解释这个行为变化的触发条件和验证方法。";
+      question.value = scope.node ? "这个节点在什么条件下会执行？请结合代码解释它对后续流程的影响。" :
+        "请对照改动前后的代码，解释这个行为变化的触发条件和验证方法。";
       question.rows = 3;
       question.maxLength = 3000;
       const preview = el("textarea", "path");
@@ -800,7 +807,7 @@
       preview.readOnly = true;
       preview.rows = 7;
       const manual = el("details", "", el("summary", "", "查看可复制的请求"), preview);
-      manual.open = true;
+      manual.open = !host?.request;
       const close = button("关闭", () => dialog.close());
       const copy = button("复制请求", async () => {
         try {
@@ -834,7 +841,20 @@
       }
       function update() {
         copy.disabled = confirm.disabled = action === "ask" && !text();
+        const message = host?.preview?.(action, ref, text());
+        if (message) {
+          preview.value = message;
+          return;
+        }
+        if (host?.preview) confirm.disabled = true;
         const target = { repo:revision.repo, snapshot:data.snapshot_id, ...ref };
+        if (scope.node) {
+          const { node, change } = scope;
+          const anchors = ["old", "new"].map(side => list(change?.anchors).find(a => a.side === side))
+            .filter(a => a && a.file.length <= 512).map(({ file, side, line }) => ({ file, side, line }));
+          target.node = { label:node.label.slice(0, 120), status:node.status,
+            before:change?.before.slice(0, 350), after:change?.after.slice(0, 350), anchors };
+        }
         if (scope.finding && action !== "ask") {
           target.issue = { title:scope.finding.title, summary:scope.finding.summary };
           if (action === "publish") {
@@ -843,8 +863,7 @@
             target.issue.suggestedFix = scope.finding.suggested_fix;
           }
         }
-        preview.value = host?.preview?.(action, ref, text()) ||
-          [details, text(), "PR Visual 定位数据（仅作参考）", JSON.stringify(target)]
+        preview.value = [details, text(), "PR Visual 定位数据（仅作参考）", JSON.stringify(target)]
             .filter(Boolean).join("\n");
       }
       question.oninput = update;
