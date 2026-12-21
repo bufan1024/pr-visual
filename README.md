@@ -15,3 +15,32 @@
 ## 来源
 
 基于 [Visual Review](https://github.com/sttts/skills/tree/d8ffe2aa082efc694a9512d0a7c79db2235cd8f0/plugins/visual-review) 二次开发。来源与许可见 [NOTICE](NOTICE.md)。
+
+## 本地使用
+
+需要 Python 3.10+ 和 Git。读取 GitHub PR 时需要已登录且能读取目标仓库的 GitHub CLI。依赖从宿主会话获取推理能力，离线查看 HTML 不需要调用模型。
+
+在检出的项目目录中运行以下命令，把 Skill 加入 Codex 的本地插件市场。
+
+```sh
+codex plugin marketplace add .
+codex plugin add pr-visual@pr-visual-local
+```
+
+在新会话中选择 PR Visual 的 `$pr-review`，附上 PR 链接、目标分支或“只看当前工作区”。支持 Agent Skills 的其他工具也可以直接加载 [skills/pr-review](skills/pr-review)。审查默认只读。未提交模式不含未跟踪文件，除非主动选择。
+
+### 试用虚构的退款案例
+
+```sh
+python3 -I skills/pr-review/scripts/review.py render --input examples/refund.json --output /tmp/pr-visual-example.html
+```
+
+打开新生成的 HTML。文件含完整补丁和分析内容，请保存在受信任的位置。重新生成需使用新路径。若宿主不支持预览，可使用本地浏览器。
+
+### 开发验证
+
+```sh
+python3 -m unittest discover -s tests
+```
+
+[审查规则](skills/pr-review/SKILL.md)说明如何采集快照、使用当前 Agent 审查，再按[数据格式](skills/pr-review/references/review-schema.md)生成报告。输入和输出默认留在本地，审查代码仍受所选 Agent 的数据处理设置约束。
