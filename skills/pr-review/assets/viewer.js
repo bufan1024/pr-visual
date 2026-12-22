@@ -879,15 +879,19 @@
         changed_files.map(deltaFile));
       function previousIssue(item) {
         const a = item.anchor;
-        const ref = a?.side === "old" ? previous_merge_base : previous_head;
+        const head = item.last_head || previous_head;
+        const base = item.last_head ? item.last_merge_base : previous_merge_base;
+        const ref = a?.side === "old" ? base : head;
+        const last = revision.worktree ? item.last_snapshot : head;
         const delta = details.get(a?.file);
         const checkId = resolved.get(item.id);
-        return box("tile prose", box("row", el("strong", "", item.title),
+        return box("tile prose", box("row", item.severity && badge(item), el("strong", "", item.title),
+          last && span("secondary", revision.worktree ? "最后报告快照 " : "最后报告版本 ", short(last)),
           span(checkId ? "green" : "amber", checkId ? "已验证修复" : "待复核")),
           checkId && checkDetail({check_id:checkId}),
-          a && box("row", span("path", where(a)), span("secondary", a.side === "old" ? "上轮改前" : "上轮改后"),
+          a && box("row", span("path", where(a)), span("secondary", a.side === "old" ? "原报告改前" : "原报告改后"),
             repo && ref && external(repo + "/blob/" + ref + "/" +
-              a.file.split("/").map(encodeURIComponent).join("/") + "#L" + a.line, "上轮源码"),
+              a.file.split("/").map(encodeURIComponent).join("/") + "#L" + a.line, "原报告源码"),
             delta && button("核对本轮补丁", delta, "link")));
       }
       return box("stack",

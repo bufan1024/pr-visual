@@ -46,7 +46,7 @@ For an executed test (`"reproduced"`) or matching CI run (`"ci"`), add a record 
 
 Use exactly one of `test` or `run_id`, both expressed as strings. Record the observed outcome and any limits of the fixture. Only claim results you checked directly. Validation checks the reference and revision, but cannot verify that a test ran or that the interpretation is correct.
 
-For a repeat review, a check may include `"resolves":["previous-finding-id"]` if it verifies the original failure no longer occurs. Include the trigger and expected outcome in `result`. Each ID must be absent from the current findings and present in the report passed to `--previous`. Without a matching check, an absent issue stays pending.
+For a repeat review, a check may include `"resolves":["previous-finding-id"]` if it verifies the original failure no longer occurs. Include the trigger and expected outcome in `result`. Each ID must be absent from the current findings and either active or still pending in the report passed to `--previous`. Inspect both `findings` and `incremental.absent` from that report. Pending issues keep their original coordinates across reviews until verified fixed or reported with the same ID, including an explicit `dismissed` finding with counterevidence.
 
 ## Compare paths
 
