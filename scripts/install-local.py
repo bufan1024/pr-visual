@@ -72,7 +72,7 @@ def main():
             stage.mkdir()
             archive = Path(tmp) / "plugin.tar"
             subprocess.run(["git", "archive", "-o", archive, head, ".agents", "skills", "mcp",
-                            "examples", "plugin.json", "README.md", "LICENSE", "NOTICE.md"], cwd=ROOT, check=True)
+                            "examples", "eval", "plugin.json", "README.md", "LICENSE", "NOTICE.md"], cwd=ROOT, check=True)
             subprocess.run(["tar", "-xf", archive, "-C", stage], check=True)
             subprocess.run(["npm", "ci", "--ignore-scripts", "--no-audit", "--no-fund"], cwd=stage / "mcp", check=True)
             subprocess.run(["npm", "test"], cwd=stage / "mcp", check=True)

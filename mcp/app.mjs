@@ -2,7 +2,7 @@ import { App } from '@modelcontextprotocol/ext-apps/app-with-deps';
 
 import { createBridge } from './bridge.mjs';
 
-const app = new App({ name: 'PR Visual', version: '0.4.0' }, {});
+const app = new App({ name: 'PR Visual', version: '1.0.0' }, {});
 const notice = text => { document.getElementById('app').textContent = text; };
 
 function setMode(mode) {
