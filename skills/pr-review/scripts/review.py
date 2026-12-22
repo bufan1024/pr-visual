@@ -6,6 +6,7 @@ from itertools import groupby
 import json
 import os
 import sys
+import time
 import subprocess
 from pathlib import Path
 
@@ -183,12 +184,14 @@ def main():
             result = preview_callers(read(opts.snapshot), opts.impact_repo)
             save(opts.output, json.dumps(result, ensure_ascii=False, indent=2) + "\n")
         elif opts.action == "build":
+            started = time.monotonic()
             data = assemble(read(opts.snapshot), read(opts.analysis), source_repo=opts.impact_repo)
             if opts.impact_repo:
                 add_callers(data, opts.impact_repo)
             if opts.previous:
                 from incremental import compare
                 data["incremental"] = compare(validate(read(opts.previous)), data, repo=opts.impact_repo)
+            data["build_seconds"] = round(time.monotonic() - started, 4)
             save_report(opts.output, data)
         elif opts.action == "supplement":
             save_report(opts.output, supplement(validate(read(opts.input)), read(opts.note)))

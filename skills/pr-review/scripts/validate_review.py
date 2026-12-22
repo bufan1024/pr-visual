@@ -152,6 +152,13 @@ def validate(data, *, building=False):
     files, positions = inventory(data)
     coverage = data["coverage"]
     fields(coverage, "tests")
+    usage = coverage.get("usage", {})
+    check(isinstance(usage, dict) and usage.keys() <= {"input_tokens", "output_tokens", "cost_usd", "review_seconds"},
+          "unknown review usage field")
+    for key, amount in {**usage, "build_seconds": data.get("build_seconds", 0)}.items():
+        check(type(amount) in (int, float) and 0 <= amount < float("inf"), "invalid usage amount")
+        if key.endswith("_tokens"):
+            check(type(amount) is int, "expected whole token count")
     checks = index(coverage.get("checks", []), required=("revision", "result"))
     rev = data["revision"]
     expected = data["snapshot_id"] if rev.get("worktree") else rev["head"]
