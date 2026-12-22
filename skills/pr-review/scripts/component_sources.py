@@ -4,8 +4,9 @@ from html.parser import HTMLParser
 
 
 class Scripts(HTMLParser):
-    def __init__(self):
+    def __init__(self, svelte):
         super().__init__(convert_charrefs=False)
+        self.svelte = svelte
         self.template = 0
         self.blocks = []
         self.script = None
@@ -21,7 +22,11 @@ class Scripts(HTMLParser):
                     attrs.get("type", "module") not in ("module", "text/javascript", "application/javascript")):
                 self.unsupported = True
             else:
-                self.script = ("setup." if "setup" in attrs else "") + kind
+                if self.svelte:
+                    module = "module" in attrs or attrs.get("context") == "module"
+                    self.script = ("" if module else "instance.") + kind
+                else:
+                    self.script = ("setup." if "setup" in attrs else "") + kind
 
     def handle_endtag(self, tag):
         if tag == "template":
@@ -40,9 +45,9 @@ def replace_scripts(files, ranges, notes):
     skipped = 0
     changed = {r["file"] for r in ranges}
     for path in tuple(files):
-        if not path.endswith(".vue"):
+        if not path.endswith((".vue", ".svelte")):
             continue
-        parser = Scripts()
+        parser = Scripts(path.endswith(".svelte"))
         source = files.pop(path)
         try:
             parser.feed(source)
@@ -64,7 +69,7 @@ def replace_scripts(files, ranges, notes):
         notes.append(f"{skipped} 个组件或脚本块无法完整解析。")
     if not components:
         return components, ranges
-    notes.append("Vue 仅推断内联脚本的直接调用，不分析模板、跨脚本块引用或编译器宏。")
+    notes.append("Vue 和 Svelte 仅推断内联脚本的直接调用，不分析模板、跨脚本块引用或编译器宏。")
     virtual = defaultdict(list)
     for name, path in components.items():
         virtual[path].append(name)
