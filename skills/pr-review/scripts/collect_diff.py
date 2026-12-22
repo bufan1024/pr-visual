@@ -8,8 +8,12 @@ import os
 import re
 import stat
 import subprocess
+import sys
 from pathlib import Path
 
+# Isolated CLI mode excludes the script directory. Only load bundled helpers.
+if __name__ == "__main__":
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
 import pr_context
 
 # Hunk parsing adapted from Visual Review (Stefan Schimanski, MIT).
