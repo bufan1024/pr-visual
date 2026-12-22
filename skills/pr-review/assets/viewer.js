@@ -169,6 +169,33 @@
         file.old_path && file.old_path !== file.path && box("secondary path", "原路径 " + file.old_path),
         reason && box("secondary", reason));
     }
+    function intentPanel() {
+      const context = data.pr_context, criteria = list(data.acceptance);
+      if (!context && !criteria.length) return null;
+      const statuses = { met:"已满足", partial:"部分满足", unmet:"未满足", unknown:"待核实" };
+      const repo = "https://github.com/" + revision.repo;
+      return el("details", "panel change", el("summary", "", context ? "PR 意图与验收" : "AI 验收判断",
+        criteria.length > 0 && span("count", criteria.length)),
+        box("prose actions",
+          context && box("prose",
+            el("strong", "", "作者描述 · 采集时"), el("p", "", data.original_title),
+            el("p", "secondary", context.body || "没有可展示的 PR 正文。"),
+            context.issues.length > 0 && box("prose", el("strong", "", "关联 Issue · 采集时"),
+              context.issues.map(issue => box("",
+                box("row", external(repo + "/issues/" + issue.number, "#" + issue.number),
+                  issue.title || issue.unavailable), issue.body && el("p", "secondary", issue.body)))),
+            context.commits.length > 0 && el("details", "locations", el("summary", "", "提交摘要"),
+              context.commits.map(c => box("row", external(repo + "/commit/" + c.sha, short(c.sha)), c.subject))),
+            context.notes.map(note => box("secondary", note))),
+          criteria.length > 0 && box("prose", el("strong", "", "AI 验收判断"),
+            criteria.map(item => box("",
+              box("row", span("kind", statuses[item.status]), el("strong", "", item.criterion)),
+              el("p", "secondary", item.reason),
+              box("row", item.scenarios.map(id => {
+                const scenario = scenarios.find(s => s.id === id);
+                return button(scenario.title + " ↗", () => showScenario(scenario), "link");
+              })))))));
+    }
     function overview() {
       const batch = shownFiles();
       const checked = batch.filter(f => reviewed.has(f.path) && !skipped.has(f.path)).length;
@@ -196,6 +223,7 @@
           data.incremental.absent.length + " →", () => go("updates"), "link"),
         checked < batch.length && box("notice", "有 " + (batch.length - checked) + " 个文件未覆盖，请查看文件清单。"),
         noChanges && checked > 0 && box("notice", "当前范围没有行为变更说明，文件检查进度不代表验证了所有行为。"),
+        !group && intentPanel(),
         cases.length > 0 && scenarioTable(cases),
         !cases.length && nodes.length > 0 && graphPanel(null, true),
         priority.length > 0 && box("panel", heading("优先关注", priority.length),
