@@ -26,10 +26,16 @@ Write one JSON object. The renderer supplies revision and source data from the s
 
 - Use unique stable IDs starting with an ASCII letter and containing up to 80 letters, numbers, hyphens, dots or underscores. Preserve IDs for the same cause and trigger across revisions.
 - Group every snapshot path exactly once under modules. Independently partition paths into `reviewed` and `skipped` entries of the form `{"file":"logo.png","reason":"binary"}`. Items marked `unavailable` must be skipped. Renames with no hunks can still be accounted for.
-- Use the path from the snapshot on both sides. Anchor to positive old or new line numbers present in the patch. Use additional anchors to show other evidence. Describe unmodified callers outside the patch in prose with file and line references.
+- Use the path from the snapshot on both sides. Anchor to positive old or new line numbers present in the patch. Use additional anchors to show other evidence. Use `source_refs` for supporting source outside the patch.
 - Every finding belongs to one change. P0 denotes critical widespread loss/outage, P1 a reachable broken flow, P2 a limited edge case and P3 maintenance debt. Use `introduced`, `existing`, `uncertain` or `dismissed`. Introduced issues require a changed line and a comparison.
 - Every finding needs a non-empty `evidence` array of strings or a `comparison`. For P0/P1 findings with `origin: "introduced"`, supply `comparison` with distinct `baseline`, `head` and `countercheck` observations. The builder copies them into the report's evidence list. Include a concrete reason the suspected regression might be safe and what happened when you checked it.
 - Empty findings are valid. Use `[]` also for changes or scenarios with no meaningful code. Never imply that every file was reviewed if any were skipped.
+
+## Supporting source
+
+An optional `source_refs` array on a change points to relevant source outside the patch. An example entry is `{"file":"packages/store/src/index.ts","side":"new","line":66,"end_line":71}`. Supply only those coordinates. Use the exact path in the indicated commit, including the original name for an old-side rename. A reference cannot replace a change or finding anchor and does not expand file coverage.
+
+Keep each range to 12 lines and the entire report to 16 references. The builder pins `old` to the merge base and `new` to the head. With `--impact-repo` it can embed up to 4 KiB per reference from a tracked ordinary UTF-8 source blob up to 1 MiB. For new-side working tree references, it records the snapshot ID and a limitation instead of reading local files. An unavailable excerpt is a locator only. Inspect all referenced material for sensitive content before sharing.
 
 ## Record verification
 

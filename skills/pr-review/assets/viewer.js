@@ -260,6 +260,18 @@
       const name = where(a) + (a.side === "old" ? " · 改前" : " · 改后");
       return paths.has(a.file) ? button(name, () => openFile(a.file, a), "link path") : span("path", name);
     }
+    function sourceRefs(change, mode = "compare") {
+      const refs = list(change?.source_refs).filter(r => mode === "compare" ||
+        r.side === (mode === "before" ? "old" : "new"));
+      if (!refs.length) return null;
+      return box("sources", span("eyebrow", "补丁外源码"), refs.map(ref => {
+        const link = data.source_url && sourceLink({path:ref.file}, ref);
+        const title = (ref.side === "old" ? "改前" : "改后") + " · " + where(ref) + " · " + short(ref.revision);
+        if (!ref.lines) return box("row", span("path", title), link, span("secondary", ref.unavailable));
+        return el("details", "locations", el("summary", "link path", title), link,
+          el("pre", "code path", ref.lines.map((line, i) => (ref.line + i) + "  " + line).join("\n")));
+      }));
+    }
     function riskDetail(f) {
       const change = changes.find(c => c.id === f.change);
       const comparison = f.comparison;
@@ -273,6 +285,7 @@
         box("row", evidence(f.anchor), list(change?.anchors)
           .filter(a => !f.anchor || a.line !== f.anchor.line || a.file !== f.anchor.file || a.side !== f.anchor.side)
           .map(evidence)),
+        sourceRefs(change),
         comparison && box("prose", [["baseline","基准证据"], ["head","新版本证据"], ["countercheck","反例检查"]]
           .map(([key,title]) => box("", span("eyebrow", title), el("p", "", comparison[key])))),
         extra.length > 0 && box("", el("strong", "", "审查依据"),
@@ -305,7 +318,8 @@
       const path = (old && file.old_path) || file.path;
       if (!/^[\w.-]+\/[\w.-]+$/.test(repo || "") || !/^[0-9a-f]{40,64}$/i.test(ref || "")) return null;
       const url = "https://github.com/" + repo + "/blob/" + ref + "/" +
-        path.split("/").map(encodeURIComponent).join("/") + (a?.line ? "#L" + a.line : "");
+        path.split("/").map(encodeURIComponent).join("/") + (a?.line ? "#L" + a.line : "") +
+        (a?.end_line > a?.line ? "-L" + a.end_line : "");
       return external(url, old ? "改前源码" : "改后源码");
     }
     function diffView() {
@@ -396,6 +410,7 @@
           el("summary", "", c.title),
           box("behavior", box("", span("eyebrow", "改动前"), el("p", "", c.before)),
             box("", span("eyebrow", "改动后"), el("p", "", c.after))),
+          sourceRefs(c),
           box("row actions", list(c.anchors).map(evidence), agentControls({ change:c }),
             links.map(s => button(s.title + " ↗", () => showScenario(s), "link"))));
         item.open = items.length === 1;
@@ -424,6 +439,7 @@
           box("", span("eyebrow", "改动后"), el("p", "", s.after))),
         checkDetail(s),
         related.map(riskLink),
+        linked.map(c => sourceRefs(c)),
         box("row", linked.map(c => el("details", "locations",
           el("summary", "link", c.title + " · 查看代码"), box("row actions", list(c.anchors).map(evidence)))),
           span("spacer"), button("全部场景", () => go("overview"), "link")));
@@ -551,7 +567,8 @@
             version !== "after" && box("", span("eyebrow", "改动前"), el("p", "", c.before)),
             version !== "before" && box("", span("eyebrow", "改动后"), el("p", "", c.after)),
             box("row", list(c.anchors).filter(a => version === "compare" ||
-              a.side === (version === "before" ? "old" : "new")).map(evidence))) :
+              a.side === (version === "before" ? "old" : "new")).map(evidence)),
+            sourceRefs(c, version)) :
             box("secondary", "该节点仅提供流程上下文。"),
           ...(c && list(data.impact).some(a => a.change === n.change) ?
             [button("查看调用方 →", () => showImpact(n.change), "link")] : []),

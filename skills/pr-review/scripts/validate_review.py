@@ -5,6 +5,7 @@ import re
 from pathlib import PurePosixPath
 
 from incremental import validate_delta
+from source_refs import bind_sources, validate_sources
 from collect_diff import parse_rows, snapshot
 
 VERIFICATION = {"static", "reproduced", "ci", "unverified"}
@@ -152,6 +153,7 @@ def validate(data, *, building=False):
         check(any(a["file"] in modules[change["module"]]["files"] for a in change["anchors"]),
               "change has no evidence in its module")
 
+    validate_sources(data, building)
     findings = index(data["findings"])
     for finding in findings.values():
         fields(finding, "summary", "suggested_fix", "change")
@@ -246,7 +248,7 @@ def validate_graph(graph, changes, scenarios, *, building=False):
                     check(len(options) == 1, f"ambiguous {revision} path {a} -> {b}: specify {revision}_edges")
 
 
-def assemble(snap, analysis):
+def assemble(snap, analysis, *, source_repo=None):
     unexpected = set(analysis) - ANALYSIS
     check(not unexpected, f"unexpected analysis fields: {unexpected}")
     check(analysis.get("snapshot_id") == snap["snapshot_id"], "analysis belongs to another snapshot")
@@ -259,4 +261,6 @@ def assemble(snap, analysis):
             roles = [finding["comparison"][k] for k in COMPARISON]
             extra = [s for s in array(finding.get("evidence", [])) if s not in roles]
             data["findings"][i] = {**finding, "evidence": roles + extra}
-    return validate(data, building=True)
+    validate(data, building=True)
+    bind_sources(data, source_repo)
+    return data
