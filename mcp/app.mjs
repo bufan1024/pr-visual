@@ -2,8 +2,15 @@ import { App } from '@modelcontextprotocol/ext-apps/app-with-deps';
 
 import { createBridge } from './bridge.mjs';
 
-const app = new App({ name: 'PR Visual', version: '0.3.1' }, {});
+const app = new App({ name: 'PR Visual', version: '0.3.2' }, {});
 const notice = text => { document.getElementById('app').textContent = text; };
+
+function setMode(mode) {
+  document.documentElement.classList.toggle('mcp-inline', mode !== 'fullscreen');
+}
+app.onhostcontextchanged = context => {
+  if (context.displayMode) setMode(context.displayMode);
+};
 
 notice('正在加载审查结果…');
 app.ontoolresult = result => {
@@ -12,8 +19,8 @@ app.ontoolresult = result => {
     notice('宿主未提供完整报告，请打开本地 HTML。');
     return;
   }
-  document.documentElement.classList.add('mcp-inline');
-  window.reviewHost = createBridge(app, result.structuredContent?.report_id, data);
+  window.reviewHost = createBridge(app, result.structuredContent?.report_id, data, window.openai);
+  setMode(app.getHostContext()?.displayMode);
   window.renderReview(data);
 };
 app.ontoolcancelled = () => notice('已取消加载。');

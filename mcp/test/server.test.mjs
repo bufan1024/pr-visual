@@ -26,7 +26,7 @@ test('stdio serves one trusted app and a validated refund report', async t => {
     cwd: dir,
   }));
   const { tools } = await client.listTools();
-  assert.deepEqual(tools.map(x => x.name).sort(), ['get_review_evidence', 'show_review']);
+  assert.deepEqual(tools.map(x => x.name).sort(), ['get_review_evidence', 'show_review', 'show_review_expanded']);
   assert.ok(tools.every(tool => tool.annotations.readOnlyHint));
   const meta = tools.find(tool => tool.name === 'show_review')._meta;
   assert.equal(meta['openai/ui'].preferredModelDisplayMode, 'inline');
@@ -34,8 +34,8 @@ test('stdio serves one trusted app and a validated refund report', async t => {
   assert.match(uri, /^ui:\/\/pr-visual\//);
   const { contents: [resource] } = await client.readResource({ uri });
   assert.equal(resource.mimeType, RESOURCE_MIME_TYPE);
-  assert.deepEqual(resource._meta.ui.availableDisplayModes, ['inline']);
-  assert.deepEqual(resource._meta['openai/ui'], { availableDisplayModes: ['inline'], preferredDisplayMode: 'inline' });
+  assert.deepEqual(resource._meta.ui.availableDisplayModes, ['inline', 'fullscreen']);
+  assert.deepEqual(resource._meta['openai/ui'], { availableDisplayModes: ['inline', 'fullscreen'], preferredDisplayMode: 'inline' });
   assert.ok(resource.text.includes("renderReview"));
   assert.ok(resource.text.includes("ui/initialize"));
   assert.ok(!/<!--MCP_BRIDGE-->|ARBITRARY HTML MUST NOT LOAD/.test(resource.text));
@@ -81,13 +81,34 @@ test('stdio serves one trusted app and a validated refund report', async t => {
     assert.equal(bounded.structuredContent.evidence.length, 8);
     assert.ok(bounded.structuredContent.evidence.every(entry => entry.length <= 500));
   });
-  const { host, methods, review } = await openInHost(resource.text, result);
+  const { host, methods, review, messages } = await openInHost(resource.text, result);
   const selection = { head: review.revision.head, findingId: review.findings[0].id };
   assert.equal(await host.context(selection), true);
-  assert.equal(await host.request('ask', selection, 'Regression?'), true);
-  assert.equal(await host.request('fix', selection, ''), true);
-  assert.equal(await host.request('publish', selection, ''), false);
+  assert.equal(await host.request('ask', selection, 'Regression?'), 'accepted');
+  assert.equal(await host.request('fix', selection, ''), 'accepted');
+  assert.equal(await host.request('publish', selection, ''), 'invalid');
   assert.deepEqual(methods.slice(2), ['ui/update-model-context', 'ui/message', 'ui/message']);
+  assert.equal(messages[0]._meta, undefined);
+  await t.test('expanded view uses the same app and sends a single active-thread question over the SDK', async () => {
+    const tool = tools.find(t => t.name === 'show_review_expanded');
+    assert.equal(tool._meta['openai/ui'].preferredModelDisplayMode, 'fullscreen');
+    const { contents: [expanded] } = await client.readResource({ uri: tool._meta.ui.resourceUri });
+    assert.equal(expanded.text, resource.text);
+    assert.equal(expanded._meta['openai/ui'].preferredDisplayMode, 'fullscreen');
+    const opened = await client.callTool({ name: tool.name, arguments: { report_id: 'refund' } });
+    assert.deepEqual(opened.structuredContent, result.structuredContent);
+    const app = await openInHost(expanded.text, opened, 'fullscreen', { 'openai/message': {} });
+    const chosen = { head: review.revision.head, snapshot: review.snapshot_id,
+      nodeId: review.graph.nodes[0].id, mode: 'compare' };
+    assert.equal(await app.host.context(chosen), true);
+    assert.equal(app.messages.length, 0);
+    assert.equal(await app.host.request('ask', chosen, '请解释'), 'accepted');
+    assert.equal(app.messages.length, 1);
+    const [message] = app.messages;
+    assert.equal(message.role, 'user');
+    assert.deepEqual(structuredClone(message._meta), { 'openai/message': { target: 'active', send: true } });
+    assert.equal(message.content[0].text, app.host.preview('ask', chosen, '请解释'));
+  });
   for (const id of ['missing', 'link', 'invalid', '../refund', 'refund.json', '/tmp/other']) {
     assert.equal((await show(id)).isError, true, id);
   }
@@ -95,12 +116,14 @@ test('stdio serves one trusted app and a validated refund report', async t => {
 
 // Run the actual bundled SDK under the offline viewer's no-eval constraint.
 // Mock only the parent window and the renderer, not the App or its protocol.
-async function openInHost(html, result) {
+async function openInHost(html, result, displayMode = 'inline', experimental = {}) {
   assert.ok(html.includes("script-src 'unsafe-inline'") && !html.includes("'unsafe-eval'"));
   const bridge = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].at(-1)[1];
   const { promise, resolve, reject } = Promise.withResolvers();
   const methods = [];
-  const classes = new Set();
+  const messages = [];
+  let inline;
+  const classList = { toggle(name, enabled) { if (name === 'mcp-inline') inline = enabled; } };
   let receive;
   const reply = message => queueMicrotask(() => receive({
     source: window.parent, data: { jsonrpc: '2.0', ...message },
@@ -112,10 +135,11 @@ async function openInHost(html, result) {
     parent: {
       postMessage({ id, method, params }) {
         methods.push(method);
+        if (method === 'ui/message') messages.push(params);
         if (method === 'ui/initialize') {
           reply({ id, result: {
             protocolVersion: params.protocolVersion, hostInfo: { name: 'test', version: '1' },
-            hostCapabilities: { message: { text: {} }, updateModelContext: { text: {} } }, hostContext: {},
+            hostCapabilities: { experimental, message: { text: {} }, updateModelContext: { text: {} } }, hostContext: { displayMode },
           } });
         } else if (method === 'ui/notifications/initialized') {
           reply({ method: 'ui/notifications/tool-result', params: result });
@@ -124,15 +148,15 @@ async function openInHost(html, result) {
     },
   };
   runInNewContext(bridge, {
-    window, document: { getElementById() { return {}; }, documentElement: { classList: classes, style: {} }, body: {} },
+    window, document: { getElementById() { return {}; }, documentElement: { classList, style: {} }, body: {} },
     URL, TextEncoder, TextDecoder, AbortController, AbortSignal, CustomEvent, Event, EventTarget,
     ResizeObserver: class { observe() {} }, requestAnimationFrame() {},
     setTimeout, clearTimeout, queueMicrotask, structuredClone, crypto,
   }, { contextCodeGeneration: { strings: false, wasm: false } });
   const timer = setTimeout(() => reject(new Error('No report rendered')), 3000);
   const review = await promise.finally(() => clearTimeout(timer));
-  assert.ok(classes.has('mcp-inline'));
+  assert.equal(inline, displayMode === 'inline');
   assert.equal(review.snapshot_id, result._meta.review.snapshot_id);
   assert.deepEqual(methods, ['ui/initialize', 'ui/notifications/initialized']);
-  return { host: window.reviewHost, methods, review };
+  return { host: window.reviewHost, methods, review, messages };
 }

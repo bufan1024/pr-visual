@@ -33,6 +33,10 @@ function selectedNode(review, selection, value, withEvidence) {
         anchors.push({ file: entry.path, side, line: anchor.line });
       }
     }
+    const findings = change && review.findings
+      .filter(f => f.change === change.id && !['dismissed', 'existing'].includes(f.origin))
+      .slice(0, 5).map(f => f.id);
+    if (findings?.length) value.relatedFindingIds = findings;
     value.node = { label: node.label.slice(0, 120), status: node.status,
       before: change?.before.slice(0, 350), after: change?.after.slice(0, 350), anchors };
   }
@@ -77,13 +81,16 @@ function supportsText(capability) {
 const content = text => [{ type: 'text', text }];
 const timeout = { timeout: 5000 };
 
-export function createBridge(app, reportId, review) {
+export function createBridge(app, reportId, review, openai) {
   function preview(action, selection, question) {
     const ref = selected(reportId, review, selection, action === 'ask');
     if (!ref || (ref.nodeId && action !== 'ask')) return;
     let prompt;
     if (action === 'ask' && typeof question === 'string' && question.length <= 3000 && question.trim()) {
       prompt = '只读复核以下选区，检查当前版本和报告一致，说明证据，勿修改或发布。\n' + question;
+      if (ref.relatedFindingIds) {
+        prompt += '\n请用 get_review_evidence 按快照核对相关问题（relatedFindingIds），在本聊天中直接回答。';
+      }
     } else if (action === 'publish') {
       const finding = review.findings.find(f => f.id === ref.findingId);
       if (!review.source_url || !review.revision.number || finding?.origin !== 'introduced') return;
@@ -121,17 +128,27 @@ export function createBridge(app, reportId, review) {
 
     // Called by a deliberate user gesture, never by rendering or selection.
     async request(action, selection, question) {
-      if (!supportsText(app.getHostCapabilities()?.message)) return false;
       const message = preview(action, selection, question);
-      if (!message) return false;
+      if (!message) return 'invalid';
+      const caps = app.getHostCapabilities();
       try {
-        const result = await app.sendMessage({
-          role: 'user',
-          content: content(message),
-        }, timeout);
-        return !result?.isError;
+        // Pick a single route before sending. A timeout may mean it already arrived.
+        if (!supportsText(caps?.message)) {
+          if (action !== 'ask' || caps?.message != null || typeof openai?.sendFollowUpMessage !== 'function') {
+            return 'unsupported';
+          }
+          const result = await openai.sendFollowUpMessage({ prompt: message });
+          return result?.isError ? 'rejected' : 'accepted';
+        }
+        const params = { role: 'user', content: content(message) };
+        if (action === 'ask' && caps.experimental?.['openai/message']) {
+          params._meta = { 'openai/message': { target: 'active', send: true } };
+        }
+        const result = await app.sendMessage(params, timeout);
+        if (!result) return 'unknown';
+        return result.isError ? 'rejected' : 'accepted';
       } catch {
-        return false;
+        return 'unknown';
       }
     },
   };
