@@ -5,6 +5,7 @@ import argparse
 from itertools import groupby
 import json
 import os
+import re
 import sys
 import time
 import subprocess
@@ -19,10 +20,20 @@ ASSETS = HERE.parent / "assets"
 MCP_LIMIT = 16 * 1024 * 1024  # mcp/reports.mjs
 
 
-def shell(data=None):
+def shell(data=None, *, report_id=None, inline=False):
     css = (ASSETS / "viewer.css").read_text(encoding="utf-8")
+    if inline:
+        # The chat frame sizes itself to its contents. Adjust trusted styles
+        # only, never viewport units in captured code or Markdown.
+        height = 740
+        css = re.sub(r"(\d+)vh\b", lambda m: f"{round(int(m[1]) * height / 100)}px", css)
+        css += f"""
+.mcp-inline #app {{ background:transparent; max-height:{height}px; border-radius:0 }}
+.mcp-inline .top {{ background:transparent; padding-inline:0 }}
+.mcp-inline .page {{ width:100% }}
+"""
     js = "\n".join((ASSETS / name).read_text(encoding="utf-8")
-                   for name in ("scenario-context.cjs", "viewer.js"))
+                   for name in ("follow-up.cjs", "viewer.js"))
     # Inline upstream libraries and their license texts. There is no CDN dependency.
     verdict = (ASSETS / "verdict.cjs").read_text(encoding="utf-8")
     scripts = [f"<script>{verdict}</script>"]
@@ -35,9 +46,13 @@ def shell(data=None):
     init = "<!--MCP_BRIDGE-->"
     if data is not None:
         payload = json.dumps(data, ensure_ascii=True, allow_nan=False).replace("<", "\\u003c")
-        init = f'<script>window.renderReview({payload})</script>'
+        if report_id and not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,79}", report_id):
+            raise ValueError("invalid report ID")
+        registration = f", {json.dumps(report_id)}" if report_id else ""
+        init = f'<script>window.renderReview({payload}{registration})</script>'
+    layout = ' class="mcp-inline"' if inline else ""
     return f"""<!doctype html>
-<html lang="zh-CN"><head><meta charset="utf-8">
+<html lang="zh-CN"{layout}><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; base-uri 'none'; form-action 'none'">
 <meta name="referrer" content="no-referrer"><title>PR Visual</title>
@@ -161,6 +176,8 @@ def main():
     render = commands.add_parser("render")
     render.add_argument("--input", required=True)
     render.add_argument("--output", type=Path, required=True)
+    render.add_argument("--inline", action="store_true", help="Make a compact copy for in-chat HTML rendering")
+    render.add_argument("--report-id", help="Verified MCP report ID for follow-up references")
     impact = commands.add_parser("impact", help="Find direct callers before writing the analysis")
     impact.add_argument("--snapshot", required=True)
     impact.add_argument("--impact-repo", type=Path, required=True)
@@ -200,7 +217,7 @@ def main():
             if opts.action == "export":
                 print(json.dumps(data, ensure_ascii=False, allow_nan=False, separators=(",", ":")))
             else:
-                save(opts.output, shell(data))
+                save(opts.output, shell(data, inline=opts.inline, report_id=opts.report_id))
     except (subprocess.CalledProcessError, ValueError, TypeError, KeyError, OSError, AttributeError) as exc:
         cli.error(f"report rejected: {exc}")
 

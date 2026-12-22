@@ -73,12 +73,22 @@ class ViewerTest(unittest.TestCase):
                 browser("open", page.as_uri())
                 click(".cases tbody tr:first-child .link")
                 click(".panel.prose .btn")
-                request = json.loads(browser("get", "value", "dialog textarea[readonly]").splitlines()[-1])
-                self.assertEqual(request["scenarioId"], "first")
-                self.assertEqual(request["scenario"]["input"], "新事件，服务正常")
-                self.assertEqual(request["scenario"]["afterPath"][1], "检查去重标记")
-                self.assertEqual([a["side"] for a in request["scenario"]["anchors"]], ["old", "new"])
-                click("dialog button:first-child")
+                self.assertEqual(browser("get", "count", "dialog"), "0")
+                self.assertEqual(browser("get", "count", ".follow-up details[open]"), "0")
+                self.assertIn("复制问题", browser("get", "text", ".follow-up"))
+                self.assertNotIn("发送到当前聊天", browser("get", "text", ".follow-up"))
+                click(".follow-up .suggestions button:first-child")
+                request = browser("get", "value", ".follow-up .request")
+                self.assertIn("场景「首次退款」(first)", request)
+                self.assertIn("新事件，服务正常", request)
+                self.assertIn("接收退款通知 → 检查去重标记", request)
+                for side in ["改前", "改后"]:
+                    self.assertIn(side + " billing/refund.go:", request)
+                self.assertNotIn('{"', request)
+                snapshot = json.loads((ROOT / "examples/refund.json").read_text())["snapshot_id"]
+                self.assertIn(snapshot, request)
+                browser("press", "Escape")
+                self.assertEqual(browser("get", "count", ".follow-up"), "0")
                 for case, expected in [("first", []), ("repeat", []), ("retry", ["early-claim"])]:
                     browser("select", 'select[aria-label="切换场景"]', case)
                     self.assertEqual(int(browser("get", "count", ".risk-node")), len(expected))
@@ -90,14 +100,14 @@ class ViewerTest(unittest.TestCase):
                         click(".wide .pad button.link")
                     self.assertNotIn("false", browser("get", "text", ".node-detail"))
                     click(".node-detail .primary")
-                    preview = browser("get", "value", "dialog textarea[readonly]")
-                    ref = json.loads(preview.splitlines()[-1])
-                    self.assertEqual(ref["scenarioId"], case)
-                    self.assertEqual(ref["snapshot"], request["snapshot"])
-                    self.assertEqual(ref["scenario"]["title"],
-                                     {"first": "首次退款", "repeat": "重复投递", "retry": "失败后重试"}[case])
-                    self.assertEqual(ref.get("relatedFindingIds", []), expected)
-                    click("dialog button:first-child")
+                    browser("fill", ".follow-up .question", "正常流程会受影响吗？")
+                    preview = browser("get", "value", ".follow-up .request")
+                    self.assertTrue(preview.startswith("正常流程会受影响吗？"))
+                    self.assertIn(snapshot, preview)
+                    title = {"first": "首次退款", "repeat": "重复投递", "retry": "失败后重试"}[case]
+                    self.assertIn(f"场景「{title}」({case})", preview)
+                    self.assertEqual("early-claim" in preview, bool(expected))
+                    click(".node-detail button.primary[aria-expanded=true]")
                 self.assertEqual(int(browser("get", "count", ".timeline li")), 7)
                 self.assertIn("静态推断", browser("get", "text", ".timeline"))
                 click(".timeline section:first-child li:first-child button")
@@ -111,18 +121,101 @@ class ViewerTest(unittest.TestCase):
                 click(".risk-node")
                 click("article .link.path")
                 self.assertIn("LoadOrStore", browser("get", "text", ".line.highlight"))
-                for view, side, line in [("old", "old", None), ("all", "new", 19)]:
+                for view in ["old", "all"]:
                     browser("select", 'select[aria-label="代码视图"]', view)
                     click(".wide .pad .btn:last-child")
-                    request = json.loads(browser("get", "value", "dialog textarea[readonly]").splitlines()[-1])
-                    self.assertEqual(request["file"], "billing/refund.go")
-                    self.assertEqual((request["side"], request.get("line")), (side, line))
+                    click(".follow-up .suggestions button:first-child")
+                    request = browser("get", "value", ".follow-up .request")
                     if view == "old":
-                        self.assertEqual(request["mergeBase"], "a" * 40)
-                        self.assertNotIn("line", request)
-                    click("dialog button:first-child")
+                        self.assertIn("改前 billing/refund.go\n", request)
+                        self.assertIn("a" * 40, request)
+                        self.assertNotIn("billing/refund.go:", request)
+                    else:
+                        self.assertIn("改后 billing/refund.go:19", request)
+                    browser("press", "Escape")
                 self.assertIn("LoadOrStore", browser("get", "text", ".line.highlight"))
                 click(".wide .pad button.link")
                 self.assertIn("反例检查", browser("get", "text", "article"))
+            finally:
+                browser("close")
+
+    def test_follow_up_uses_the_available_route_only_after_confirmation(self):
+        from review import shell
+        from test_validation import fixture
+
+        session = "follow-up-" + uuid4().hex[:10]
+
+        def browser(*args):
+            return subprocess.check_output(["agent-browser", "--session", session, *args],
+                                           text=True, timeout=30).strip()
+
+        def evaluate(script):
+            return browser("eval", script)
+
+        # Stub the host and clipboard before mounting. No external chat or system clipboard is used.
+        stub = """<script>
+        window.sent = [];
+        window.reviewHost = {
+          canSend: () => window.connected,
+          context: async () => window.connected,
+          request: async (action, ref, question) => {
+            sent.push({action, ref, question});
+            return window.receipt;
+          }
+        };
+        Object.defineProperty(navigator, 'clipboard', { value: {
+          writeText: async text => {
+            if (window.blocked) throw Error('denied');
+            window.copied = text;
+          }
+        }});
+        </script>"""
+        with tempfile.TemporaryDirectory() as tmp:
+            page = Path(tmp) / "host.html"
+            page.write_text(shell(fixture(), report_id="refund").replace(
+                "<script>window.renderReview(", stub + "<script>window.renderReview("), encoding="utf-8")
+            try:
+                browser("--allow-file-access", "open", "about:blank")
+                browser("open", page.as_uri())
+                browser("find", "role", "button", "click", "--name", "业务流程", "--exact")
+                picker = 'select[aria-label="选择流程节点"]'
+                browser("select", picker, "guard")
+                trigger = ".node-detail button.primary[aria-expanded]"
+                browser("click", trigger)
+                browser("fill", ".question", "为什么？")
+                browser("press", "Control+Enter")
+                copied = evaluate("window.copied")
+                self.assertIn("检查去重标记", copied)
+                self.assertIn("报告 refund", copied)
+                self.assertIn("为什么？", copied)
+                self.assertNotIn("LoadOrStore", copied)
+                evaluate("window.blocked = true")
+                browser("click", ".follow-up .primary")
+                self.assertEqual(evaluate("document.activeElement === document.querySelector('.request') && "
+                                          "document.activeElement.selectionEnd === copied.length"), "true")
+                evaluate("window.connected = true; window.receipt = 'rejected'")
+                browser("select", picker, "credits")
+                self.assertIn("已关联当前对话", browser("get", "text", ".follow-up .delivery"))
+                self.assertEqual(browser("get", "value", ".question"), "")
+                self.assertIn("发送到当前聊天", browser("get", "text", ".follow-up"))
+                browser("click", ".suggestions button:first-child")
+                evaluate("document.querySelector('.question').dispatchEvent(new KeyboardEvent('keydown', "
+                         "{key:'Enter', ctrlKey:true, isComposing:true, bubbles:true}))")
+                self.assertEqual(evaluate("sent.length"), "0")
+                browser("press", "Control+Enter")
+                self.assertIn("未接受", browser("get", "text", ".follow-up"))
+                self.assertEqual(json.loads(evaluate("sent[0]"))["ref"]["nodeId"], "credits")
+                evaluate("window.receipt = 'unknown'")
+                browser("click", ".follow-up .primary")
+                self.assertIn("避免重复发送", browser("get", "text", ".follow-up"))
+                self.assertEqual(evaluate("document.querySelector('.follow-up .primary').disabled"), "true")
+                self.assertEqual(evaluate("sent.length"), "2")
+                evaluate("window.receipt = 'accepted'")
+                browser("select", picker, "guard")
+                browser("fill", ".question", "会重复处理吗？")
+                evaluate("const send = document.querySelector('.follow-up .primary'); send.click(); send.click()")
+                self.assertIn("已发送", browser("get", "text", ".follow-up"))
+                self.assertEqual(evaluate("sent.length"), "3")
+                self.assertEqual(json.loads(evaluate("sent[2]"))["ref"]["nodeId"], "guard")
             finally:
                 browser("close")

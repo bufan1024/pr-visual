@@ -27,7 +27,7 @@ const modes = ['inline', 'fullscreen'];
 for (const mode of modes) {
   const expanded = mode === 'fullscreen';
   const name = expanded ? 'show_review_expanded' : 'show_review';
-  const resourceUri = 'ui://pr-visual/review-v1-0-0-' + mode + '.html';
+  const resourceUri = 'ui://pr-visual/review-v1-0-0-followup-' + mode + '.html';
   registerAppResource(server, name, resourceUri, {}, async () => ({
     contents: [{
       uri: resourceUri, mimeType: RESOURCE_MIME_TYPE, text: html ??= application(),
@@ -59,7 +59,7 @@ async function showReview({ report_id }) {
         [title, head].join(' · '), summary,
         [verdict.label, ...verdict.reasons].join(' · '),
         ...visible.slice(0, 8).map(f => f.id + ' · ' + f.severity + ' · ' + f.title),
-        'Open the local HTML report for the full diff and evidence.',
+        '选中流程节点即可追问。若未显示交互报告，可在当前对话中直接说出节点名。',
       ].join('\n') }],
       structuredContent: { report_id, snapshot: review.snapshot_id, title, head, count: visible.length },
       // Keep source rows out of the ordinary text / structured model response.

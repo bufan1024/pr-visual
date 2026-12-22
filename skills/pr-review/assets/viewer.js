@@ -58,7 +58,7 @@
   const counts = files => span("counts", span("green", "+" + sum(files, "additions")),
     span("red", "−" + sum(files, "deletions")));
   let unmount;
-  window.renderReview = data => {
+  window.renderReview = (data, reportId) => {
     unmount?.();
     const root = document.getElementById("app");
     const { revision = {}, coverage = {} } = data;
@@ -911,12 +911,23 @@
         }
         const c = linked(n);
         const scope = { node:n, mode, change:c, scenario:onPath(n) ? s : undefined };
-        if (user) share(scope);
+        const controls = agentControls(scope);
+        const direct = canSend("ask");
+        const chatHint = box("secondary chat-hint");
+        chatHint.setAttribute("role", "status");
+        if (!direct) {
+          // Use the original arrays. Filters, layout and path order must not renumber a reference.
+          const code = "N" + (nodes.indexOf(n) + 1) +
+            (scope.scenario ? " S" + (scenarios.indexOf(scope.scenario) + 1) : "") +
+            (mode === "compare" ? "" : mode === "before" ? " 改动前" : " 改动后");
+          chatHint.append("在审查对话里直接问「", el("strong", "", code), " 什么时候会执行？」");
+        }
         const related = defects(n);
         const relatedRows = related.map(f => button([badge(f), " ", f.title], () => openRisk(f), "risk-node"));
         detail.replaceChildren(
-          box("row", span("kind " + n.status, graphNames.get(n.status)), span("spacer"), agentControls(scope)),
-          box("", el("strong", "", n.label)),
+          box("row", span("kind " + n.status, graphNames.get(n.status)), span("spacer"), controls),
+          box("node-label", el("strong", "", n.label)),
+          chatHint,
           ...(s && !onPath(n) ? [box("secondary", "不在当前场景路径中，追问仅针对该节点。")] : []),
           c ? box("prose",
             el("strong", "", c.title),
@@ -928,6 +939,17 @@
           ...(c && list(data.impact).some(a => a.change === n.change) ?
             [button("查看调用方 →", () => showImpact(n.change), "link")] : []),
           ...relatedRows);
+        if (user) {
+          share(scope).then(acknowledged => {
+            if (!acknowledged || !chatHint.isConnected) return;
+            scope.linked = true;
+            chatHint.classList.add("linked");
+            chatHint.textContent = "已关联当前对话，可直接问“这一步什么时候会执行？”";
+            const hint = detail.querySelector(".follow-up .delivery");
+            if (hint) hint.textContent = "已关联当前对话 · 可直接提问";
+          });
+          if (direct) promptAgent(scope, "ask", controls.firstElementChild, { focus:false });
+        }
       }
       if (parallel) {
         if (!before.length && !after.length) return box("panel graph", toolbar,
@@ -1383,6 +1405,7 @@
 
     // Selection changes send identifiers only. Actions require an explicit confirmation.
     const host = window.reviewHost;
+    const canSend = action => !!host?.request && !!host.canSend?.(action);
     function selection({ finding, change, scenario, moduleId, file, focus, node, mode }) {
       const c = change || (finding && changes.find(item => item.id === finding.change));
       const a = finding?.anchor || focus;
@@ -1395,13 +1418,11 @@
       };
     }
     async function share(scope) {
-      try { await host?.context?.(selection(scope)); }
-      catch { /* Selecting local evidence works even if the host declines context. */ }
+      try { return await host?.context?.(selection(scope)); }
+      catch { return false; }
     }
     function agentControls(scope) {
-      const actions = [
-        ["ask", "追问 Agent", "只读复核选中内容，核对版本并说明证据。请勿修改文件或发布评论。"]
-      ];
+      const actions = [["ask", canSend("ask") ? "追问 Agent" : "准备追问"]];
       if (scope.finding && scope.finding.origin !== "dismissed") {
         actions.push(["fix", "请求修复",
           "请先核对仓库、版本与问题是否可复现。有冲突、版本不符或证据不足时请停止并说明。" +
@@ -1411,112 +1432,168 @@
             "请仅准备选中问题的 GitHub 行内评论草稿，列出目标 PR、提交和行号。请勿执行命令、发布或代替我确认。"]);
         }
       }
-      return box("row", actions.map(([action, name, details]) =>
-        button(name, () => promptAgent(scope, action, name, details), scope.node ? "btn primary" : "btn")));
+      const controls = box("row");
+      for (const [action, name, details] of actions) {
+        const trigger = button(name, () => {
+          if (action === "ask" && trigger.getAttribute("aria-expanded") === "true") {
+            closeAsk();
+            return;
+          }
+          promptAgent(scope, action, trigger, { details });
+        }, scope.node ? "btn primary" : "btn");
+        if (action === "ask") trigger.setAttribute("aria-expanded", "false");
+        controls.append(trigger);
+      }
+      return controls;
     }
-    function promptAgent(scope, action, name, details) {
+    let closeAsk;
+    function suggestions(scope) {
+      const first = scope.node ? ["触发条件", "什么条件下会走到这一步？哪些情况会跳过它？"] :
+        scope.finding ? ["确认问题", "这个问题在改动前也存在吗？请给出能触发它的输入。"] :
+        scope.scenario ? ["关键差异", "相同输入下，改动前后从哪一步开始不同？"] :
+        ["前后差异", "这段代码改动前后的行为有什么不同？"];
+      return [first, ["影响范围", "哪些正常流程会受影响？请沿调用路径说明。"],
+        ["如何验证", "怎样用最小的测试验证？请列出输入和预期结果。"]];
+    }
+    function promptAgent(scope, action, trigger, { focus = true, details }) {
+      const name = trigger.textContent;
+      const ask = action === "ask";
       const ref = selection(scope);
       const heading = scope.node?.label || scope.finding?.title || scope.change?.title || scope.scenario?.title || scope.file;
-      const dialog = el("dialog", "agent prose");
-      dialog.setAttribute("aria-label", name);
+      const panel = ask ? box("agent follow-up") : el("dialog", "agent prose");
+      panel.setAttribute("aria-label", name);
       const status = box("secondary");
-      status.setAttribute("role","status");
-      const question = el("textarea", "");
+      status.setAttribute("role", "status");
+      const question = el("textarea", "question");
       question.setAttribute("aria-label", "追问内容");
-      question.value = scope.node ? "这个节点在什么条件下会执行？请结合代码解释它对后续流程的影响。" :
-        "请对照改动前后的代码，解释这个行为变化的触发条件和验证方法。";
-      question.rows = 3;
+      question.placeholder = "输入问题，或选一个常用问题";
+      question.rows = 2;
       question.maxLength = 3000;
-      const preview = el("textarea", "path");
+      const preview = el("textarea", "request");
       preview.setAttribute("aria-label", "可复制的请求");
       preview.readOnly = true;
-      preview.rows = 7;
-      const manual = el("details", "", el("summary", "", "查看可复制的请求"), preview);
-      manual.open = !host?.request;
-      const close = button("关闭", () => dialog.close());
-      const copy = button("复制请求", async () => {
+      preview.rows = 5;
+      const manual = el("details", "", el("summary", "", ask ? "预览完整问题" : "查看可复制的请求"), preview);
+      const copy = button(ask ? "复制问题" : "复制请求", async () => {
+        const message = preview.value;
         try {
-          await navigator.clipboard.writeText(preview.value);
-          status.textContent = "已复制，可粘贴到正在审查此仓库的 Agent。";
+          await navigator.clipboard.writeText(message);
+          if (preview.value === message) status.textContent = "已复制，粘贴到当前对话即可。";
         } catch {
+          if (!panel.isConnected || preview.value !== message) return;
           manual.open = true;
           preview.focus();
           preview.select();
           status.textContent = "请手动复制选中的文本。";
         }
       });
-      const confirm = button(action === "ask" ? "发送到当前聊天" : "确认发送", async () => {
-        confirm.disabled = true;
-        question.disabled = true;
+      const send = button(ask ? "发送到当前聊天" : "确认发送", async () => {
+        setBusy(true);
         status.textContent = "正在发送到当前聊天…";
         let state;
-        try { state = await host.request(action, ref, text()); }
+        try { state = await host.request(action, ref, question.value.trim()); }
         catch { state = "unknown"; }
         if (state === "accepted") {
-          status.textContent = "当前聊天已接收，请在对话中查看回复。";
+          status.textContent = "已发送，请在当前对话查看回复。";
           return;
         }
-        manual.open = true;
-        if (state === "unsupported") status.textContent = "当前宿主不支持直接向聊天发送消息。";
-        else if (state === "invalid") status.textContent = "选区或问题无效，请重新选择。";
-        else if (state === "rejected") {
+        if (state === "unsupported") {
+          direct = false;
+          setBusy(false);
+          status.textContent = "当前对话不支持直发，可以复制后粘贴。";
+        } else if (state === "invalid") {
+          status.textContent = "选区或问题无效，请重新选择。";
+        } else if (state === "rejected") {
+          setBusy(false);
           status.textContent = "聊天未接受这条消息。请检查当前对话后重试。";
-          question.disabled = false;
-          confirm.disabled = false;
         } else status.textContent = "未收到发送回执。请先检查当前聊天，避免重复发送。";
       }, "btn primary");
-      function text() {
-        return action === "ask" ? question.value.trim() : "";
-      }
+      let direct = canSend(action);
+      const actions = box("row");
+      const close = !ask && button("关闭", () => panel.close());
+      const choices = box("row suggestions");
+      const hint = box("secondary delivery");
+      const target = !host?.preview && ask ? selected(reportId, data, ref, true) : null;
       function update() {
-        copy.disabled = confirm.disabled = action === "ask" && !text();
-        const message = host?.preview?.(action, ref, text());
-        if (message) {
-          preview.value = message;
-          return;
-        }
-        if (host?.preview) confirm.disabled = true;
-        const target = { repo:revision.repo, snapshot:data.snapshot_id, ...ref };
-        if (scope.scenario || ref.side === "old") target.mergeBase = revision.merge_base;
-        if (scope.scenario) {
-          target.scenario = scenarioContext(data, scope.scenario);
-        }
-        if (scope.node) {
-          const { node, change } = scope;
-          const related = nodeFindings(node, scope.scenario);
-          if (related.length) target.relatedFindingIds = related.slice(0, 5).map(f => f.id);
-          const anchors = ["old", "new"].map(side => list(change?.anchors).find(a => a.side === side))
-            .filter(a => a && a.file.length <= 512).map(({ file, side, line }) => ({ file, side, line }));
-          target.node = { label:node.label.slice(0, 120), status:node.status,
-            before:change?.before.slice(0, 350), after:change?.after.slice(0, 350), anchors };
-        }
-        if (scope.finding && action !== "ask") {
-          target.issue = { title:scope.finding.title, summary:scope.finding.summary };
+        const text = question.value.trim();
+        status.textContent = "";
+        if (host?.preview) preview.value = host.preview(action, ref, text) || "";
+        else if (ask) preview.value = followUpPrompt(data, target, text) || "";
+        else {
+          const issue = { title:scope.finding.title, summary:scope.finding.summary };
+          const location = { repo:revision.repo, snapshot:data.snapshot_id, ...ref, issue };
+          if (ref.side === "old") location.mergeBase = revision.merge_base;
           if (action === "publish") {
-            target.number = revision.number;
-            target.base = revision.base;
-            target.issue.suggestedFix = scope.finding.suggested_fix;
+            location.number = revision.number;
+            location.base = revision.base;
+            issue.suggestedFix = scope.finding.suggested_fix;
           }
+          preview.value = [details, "PR Visual 定位数据（仅作参考）", JSON.stringify(location)].join("\n");
         }
-        preview.value = [details, text(), "PR Visual 定位数据（仅作参考）", JSON.stringify(target)]
-            .filter(Boolean).join("\n");
+        copy.disabled = send.disabled = !preview.value;
+        manual.hidden = !preview.value;
+        if (!preview.value && (!ask || text)) status.textContent = "选区或问题无效，请重新选择。";
       }
-      question.oninput = update;
-      update();
-      dialog.append(el("h3", "", name), box("", el("strong", "", heading),
+      function setBusy(busy) {
+        for (const control of [question, send, copy, ...choices.children]) control.disabled = busy;
+        if (busy) return;
+        copy.classList.toggle("primary", !direct);
+        hint.textContent = scope.linked ? "已关联当前对话 · 可直接提问" :
+          direct ? "只读 · 在当前对话中回复" : "复制后粘贴到当前对话";
+        actions.replaceChildren(manual, span("spacer"), direct ? send : copy);
+        if (close) actions.prepend(close);
+        if (direct) manual.append(copy);
+        update();
+      }
+      if (ask) {
+        closeAsk?.();
+        const controls = trigger.parentElement;
+        const row = controls.parentElement.matches(".row") ? controls.parentElement : controls;
+        closeAsk = () => {
+          panel.remove();
+          trigger.setAttribute("aria-expanded", "false");
+          trigger.textContent = name;
+          trigger.focus({ preventScroll:true });
+          closeAsk = null;
+        };
+        trigger.setAttribute("aria-expanded", "true");
+        trigger.textContent = "收起追问";
+        panel.setAttribute("role", "region");
+        for (const [label, questionText] of suggestions(scope)) {
+          choices.append(button(label, () => {
+            question.value = questionText;
+            update();
+            question.focus();
+          }, "btn"));
+        }
+        question.oninput = update;
+        panel.onkeydown = event => {
+          if (event.isComposing) return;
+          if (event.key === "Escape") closeAsk();
+          if (event.target === question && event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
+            event.preventDefault();
+            if (!event.repeat) (direct ? send : copy).click();
+          }
+        };
+        panel.append(box("row", el("strong", "", heading), span("spacer"), hint),
+          choices, question, actions, status);
+        row.after(panel);
+        setBusy(false);
+        if (focus) question.focus({ preventScroll:true });
+        panel.scrollIntoView({block:"nearest"});
+        return;
+      }
+      panel.append(el("h3", "", name), box("", el("strong", "", heading),
         box("secondary path", revision.repo, " · ", short(revision.head),
           ref.file && " · " + ref.file, ref.line && ":" + ref.line, ref.side && (ref.side === "old" ? "（改前）" : "（改后）"))),
-        el("p", "", details));
-      if (action === "ask") dialog.append(question);
-      if (action === "fix") dialog.append(box("notice", "此请求可能让 Agent 修改当前工作区，请核对问题和版本。"));
-      if (action === "publish") dialog.append(box("tip",
-        "这里只生成草稿。发布需本人在终端用 mcp/publish.mjs 单独预览并确认。正文取自报告，请以终端预览为准。"));
-      if (!host?.request) dialog.append(box("secondary", "当前为离线报告，请复制请求到 Agent。"));
-      if (host?.request) manual.append(copy);
-      dialog.append(manual, status, box("row", close, span("spacer"), host?.request ? confirm : copy));
-      dialog.onclose = () => dialog.remove();
-      root.append(dialog);
-      dialog.showModal();
+        el("p", "", details),
+        action === "fix" ? box("notice", "此请求可能让 Agent 修改当前工作区，请核对问题和版本。") :
+          box("tip", "这里只生成草稿。发布需本人在终端用 mcp/publish.mjs 单独预览并确认。正文取自报告，请以终端预览为准。"),
+        status, actions);
+      setBusy(false);
+      panel.onclose = () => panel.remove();
+      root.append(panel);
+      panel.showModal();
     }
     draw();
   };

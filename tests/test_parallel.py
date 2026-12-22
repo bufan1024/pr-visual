@@ -43,16 +43,24 @@ class ParallelTest(unittest.TestCase):
                 selector = 'select[aria-label="高亮场景"]'
                 browser("select", selector, "retry")
                 self.assertEqual(browser("get", "count", ".parallel .step"), "13")
-                for index, mode in [(1, "before"), (2, "after")]:
+                for index, mode in [(1, "改动前"), (2, "改动后")]:
                     step = f".parallel tbody tr:nth-child(6) td:nth-child({index}) button"
                     browser("scrollintoview", step)
                     browser("click", step)
+                    self.assertIn(("N3" if index == 1 else "N2") + " S3 " + mode,
+                                  browser("get", "text", ".chat-hint"))
                     browser("scrollintoview", ".node-detail .primary")
                     browser("click", ".node-detail .primary")
-                    request = json.loads(browser("get", "value", "dialog textarea[readonly]").splitlines()[-1])
-                    self.assertEqual((request["mode"], request["scenarioId"]), (mode, "retry"))
-                    self.assertEqual(request["nodeId"], "credits" if index == 1 else "guard")
-                    click("关闭")
+                    browser("fill", ".follow-up .question", "为什么？")
+                    request = browser("get", "value", ".follow-up .request")
+                    self.assertIn(mode, request)
+                    self.assertIn("场景「失败后重试」(retry)", request)
+                    self.assertIn("(credits)" if index == 1 else "(guard)", request)
+                    if index == 1:
+                        self.assertIn("场景参考位置", request)
+                        self.assertIn("billing/refund.go:19", request)
+                    self.assertEqual(browser("eval", "document.documentElement.scrollWidth <= innerWidth"), "true")
+                    click("收起追问")
                 browser("select", selector, "partial")
                 self.assertIn("缺少一侧路径", browser("get", "text", ".graph"))
                 browser("select", selector, "empty")

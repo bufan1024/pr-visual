@@ -291,7 +291,22 @@ dialog.agent { width:min(540px,94%); max-height:90vh; overflow:auto; padding:22p
   background:var(--card); color:var(--ink); border:1px solid var(--edge); border-radius:14px;
   box-shadow:0 22px 50px #07122232 }
 .agent::backdrop { background:#07122280 }
-.agent summary { color:var(--teal); font-weight:600 }
+.agent summary { padding:4px 0; font-size:13px; color:var(--teal); font-weight:600 }
+.agent details[open] { flex-basis:100% }
+.agent .request { font-size:13px; margin-bottom:8px; line-height:1.55 }
+.follow-up { margin-block:10px; padding:12px; border:1px solid var(--edge); border-radius:10px;
+  background:var(--card); font-size:14px; scroll-margin:8px }
+.wide > .follow-up { margin:0 14px 12px }
+.follow-up > * + * { margin-top:9px }
+.follow-up .row { gap:6px }
+.follow-up .suggestions .btn { font-size:12px; padding:3px 9px; min-height:29px;
+  background:var(--wash); border-color:transparent }
+.follow-up .suggestions .btn:hover { background:var(--tint); color:var(--teal) }
+.follow-up .question { line-height:1.55 }
+.follow-up [role=status]:empty, .chat-hint:empty { display:none }
+.chat-hint strong { color:var(--teal); white-space:nowrap }
+.follow-up .secondary { font-size:12px }
+.follow-up + .node-label, .follow-up ~ .chat-hint.linked { display:none }
 .btn.primary { color:var(--card); background:var(--teal); border-color:var(--teal) }
 .btn.primary:hover { opacity:.86 }
 .btn:disabled { opacity:.5; cursor:default }
