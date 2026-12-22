@@ -76,14 +76,20 @@ function selected(reportId, review, selection, withEvidence = false) {
   }
   const finding = review.findings.find(x => x.id === value.findingId);
   const { file, line, side } = finding?.anchor ?? selection;
+  if (!file && (line != null || side != null)) return;
   if (file) {
     const entry = review.files.find(x => x.path === file);
     if (!entry) return;
     value.file = file;
+    if (side != null) {
+      if (!['old', 'new'].includes(side)) return;
+      value.side = side;
+      if (side === 'old' && withEvidence) value.mergeBase = review.revision.merge_base;
+    }
     if (line != null) {
-      if (!['old', 'new'].includes(side) || !Number.isSafeInteger(line)) return;
-      if (!entry.rows?.some(row => row[side] === line)) return;
-      Object.assign(value, { line, side });
+      if (!side || !Number.isSafeInteger(line) || line < 1 ||
+          !entry.rows?.some(row => row[side] === line)) return;
+      value.line = line;
     }
   }
   return value;

@@ -176,6 +176,23 @@ test('node preview limits report text and ignores anchors absent from the captur
   assert.deepEqual(detail.anchors, []);
 });
 
+test('a file-side selection preserves the displayed revision without inventing a line', async () => {
+  const { app, messages, context } = host();
+  const base = 'b'.repeat(40);
+  const bridge = createBridge(app, 'example', { ...graphReport, revision: { head, merge_base: base } });
+  const scope = { head, snapshot: 'unique', file: anchor.file, side: 'old' };
+  assert.equal(await bridge.context(scope), true);
+  assert.deepEqual(readRef(context[0].content[0].text), { ...scope, reportId: 'example' });
+  assert.equal(messages.length, 0);
+  assert.equal(await bridge.request('ask', scope, '检查改前'), 'accepted');
+  assert.deepEqual(readRef(messages[0].content[0].text), { ...scope, reportId: 'example', mergeBase: base });
+  for (const bad of [{ line: 19 }, { side: 'all' }, { file: undefined }, { snapshot: 'stale' }]) {
+    assert.equal(bridge.preview('ask', { ...scope, ...bad }, 'test'), undefined);
+    assert.equal(await bridge.context({ ...scope, ...bad }), false);
+  }
+  assert.equal(readRef(bridge.preview('ask', { ...scope, ...anchor }, '检查改后')).line, 19);
+});
+
 test('selection only updates context, an explicit question starts a turn', async () => {
   const { bridge, messages, context } = host();
   assert.ok(await bridge.context(selection));
