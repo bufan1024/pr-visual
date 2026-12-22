@@ -9,6 +9,7 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "skills/pr-review/scripts"))
 import impact
+from collect_diff import local, parse_rows
 
 
 def change(key, path, line, end=None):
@@ -70,16 +71,23 @@ func foo(x missingType) {
 """)
         changes = [change("save", "ledger/save.go", 3), change("update", "ledger/save.go", 4),
                    change("changed", "ledger/save.go", 5, 7)]
-        records, notes = impact.analyze(self.repo, sha, changes)
+        # A line was removed inside internal(), but the call itself did not move
+        # into an added line. An unrelated deletion just before checkout() must
+        # not be attributed to that function.
+        diff = [{"path": "ledger/save.go", "rows": parse_rows("@@ -6 +5,0 @@\n-    before()")},
+                {"path": "checkout.go", "rows": parse_rows("@@ -5 +4,0 @@\n-// removed")}]
+        records, notes = impact.analyze(self.repo, sha, changes, diff_files=diff)
         self.assertEqual([(r["file"], r["line"], r["change"], r["changed"]) for r in records],
                          [("checkout.go", 7, "save", False), ("checkout.go", 9, "update", False),
                           ("ledger/save.go", 6, "update", True)], notes)
         self.assertTrue(all(r["confidence"] == "resolved" and r["language"] == "Go" for r in records))
         self.assertTrue(records[0]["callee"].endswith(".Save"))
         self.assertTrue(records[0]["caller"].endswith(".checkout"))
+        self.assertEqual([r["caller_status"] for r in records], ["unchanged", "unchanged", "function"])
         work, notes = impact.analyze(self.repo, "WORKTREE", changes)
         self.assertEqual(work[0]["confidence"], "inferred", notes)
         self.assertEqual(work[0]["line"], 3)
+        self.assertEqual(work[0]["caller_status"], "unknown")
 
     def test_worktree_scope(self):
         self.write("tracked.go", "package a")
@@ -145,7 +153,9 @@ throw Error('never executed');
         self.write("tsconfig.json", '{"compilerOptions":{"plugins":[{"name":"unsafe"}]}}')
         changes = [change("update", "lib/ledger.ts", 1), change("save", "lib/ledger.ts", 3),
                    change("test", "lib/ledger.ts", 6), change("form", "Form.tsx", 1)]
-        records, notes = impact.analyze(self.repo, self.commit(), changes)
+        diff = [{"path": "lib/ledger.ts", "rows": parse_rows(
+            "@@ -2,0 +3 @@\n+    save() { return update(5); }")}]
+        records, notes = impact.analyze(self.repo, self.commit(), changes, diff_files=diff)
         self.assertEqual([(r["caller"], r["line"], r["change"], r["changed"]) for r in records],
                          [("Store.save", 3, "update", True), ("run", 5, "save", False),
                           ("run", 8, "update", False), ("run", 9, "test", False),

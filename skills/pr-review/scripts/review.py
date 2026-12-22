@@ -68,7 +68,8 @@ def add_callers(data, repo):
 
     verify()
     version = "WORKTREE" if rev.get("worktree") else rev["head"]
-    calls, notes = analyze(repo, version, data["changes"], include_untracked=untracked)
+    calls, notes = analyze(repo, version, data["changes"], diff_files=data["files"],
+                           include_untracked=untracked)
     verify()
     data.update(impact=calls, impact_notes=notes)
     validate(data)
