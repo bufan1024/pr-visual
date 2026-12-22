@@ -24,6 +24,16 @@ class SnapshotTest(unittest.TestCase):
     def git(self, *args):
         return subprocess.check_output(["git", "-C", str(self.root), *args])
 
+    def test_isolated_collection_does_not_import_reviewed_directory(self):
+        import json
+        (self.root / "pr_context.py").write_text("raise SystemExit('wrong helper')")
+        (self.root / "file 你好").write_text("edited")
+        output = self.root.parent / (self.root.name + "-review.json")
+        self.addCleanup(output.unlink, missing_ok=True)
+        script = Path(__file__).resolve().parents[1] / "skills/pr-review/scripts/collect_diff.py"
+        subprocess.check_output([sys.executable, "-I", script, "--worktree", "--output", output], cwd=self.root)
+        self.assertEqual(json.loads(output.read_text())["snapshot_id"], local(self.root)["snapshot_id"])
+
     def test_worktree(self):
         (self.root / "file 你好").write_text("first\n++ test\n")
         self.git("add", "file 你好")
