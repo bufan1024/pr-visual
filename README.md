@@ -42,7 +42,7 @@ codex plugin add pr-visual@pr-visual-local
 
 ### 核对 PR 目标
 
-概览中的「PR 意图与验收」分开展示作者描述、提交摘要、关联 Issue 和 AI 的判断。点击对应场景可核对判断依据。来源文字按采集时的内容保存，Issue 后续更新不会改写报告。
+概览中的「PR 意图与验收」分开展示作者描述、提交摘要、关联 Issue 和 AI 的判断。PR 和 Issue 正文支持离线 Markdown 排版，原始 HTML 按文本显示，图片仅显示替代文字。点击对应场景可核对判断依据。来源文字按采集时的内容保存，Issue 后续更新不会改写报告。
 
 GitHub 快照最多保留 4,096 字符正文、10 条提交摘要，以及正文中用 Fixes、Closes、Resolves 或 Related to 明确关联的 3 个同仓 Issue。报告不会自动打开正文中的链接或继续查询 Issue 中的引用。采集器会隐藏常见凭证格式，分享前仍需检查源码和说明文字。
 

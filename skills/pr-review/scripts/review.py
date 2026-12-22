@@ -37,12 +37,15 @@ def shell(data=None, *, report_id=None, inline=False):
     # Inline upstream libraries and their license texts. There is no CDN dependency.
     verdict = (ASSETS / "verdict.cjs").read_text(encoding="utf-8")
     scripts = [f"<script>{verdict}</script>"]
-    for name, file in (("cytoscape", "cytoscape-3.33.4.min.js"),
+    for name, file in (("marked", "marked-18.4.4.umd.js"),
+                       ("cytoscape", "cytoscape-3.33.4.min.js"),
                        ("dagre", "dagre-0.8.5.min.js")):
         vendor = ASSETS / "vendor"
         license_text = (vendor / f"LICENSE-{name}.txt").read_text(encoding="utf-8")
-        source = (vendor / file).read_text(encoding="utf-8").replace("</", "<\\/")
-        scripts.append(f"<script>/*\n{license_text}\n*/\n{source}</script>")
+        source = (vendor / file).read_text(encoding="utf-8")
+        # Escaping every </ would also rewrite the closing delimiter in JS regexes like /^</.
+        source = re.sub(r"</(?=script\b)", r"<\\/", source, flags=re.I)
+        scripts.append(f"<script>/*\n{license_text}\n*/\n{source}\n</script>")
     init = "<!--MCP_BRIDGE-->"
     if data is not None:
         payload = json.dumps(data, ensure_ascii=True, allow_nan=False).replace("<", "\\u003c")

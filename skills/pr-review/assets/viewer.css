@@ -134,6 +134,31 @@ select[aria-label="切换场景"] { font-size:16px; font-weight:650 }
 .data-flow .behavior { margin-top:6px }
 .data-path p { margin-top:5px; font-size:13px }
 .prose ul { margin:6px 0 0; padding-left:20px }
+.markdown { max-width:64em; margin-block:12px; line-height:1.8; overflow-wrap:anywhere }
+.markdown :is(h1,h2,h3,h4,h5,h6) { display:block; padding:0; border:0; margin:1.3em 0 .45em;
+  font-size:15px; font-weight:650; line-height:1.45; letter-spacing:normal }
+.markdown h1 { font-size:19px }
+.markdown h2 { font-size:17px }
+.markdown p { white-space:normal }
+.markdown :is(p,ul,ol,blockquote,pre,.md-table) { margin:8px 0 }
+.markdown :is(ul,ol) { padding-left:1.45em }
+.markdown li + li { margin-top:6px }
+.markdown li :is(ul,ol) { margin-block:4px }
+.markdown li::marker { color:var(--dim) }
+.markdown .task { list-style:none }
+.markdown .task input { margin:0 .45em 0 -1.4em; vertical-align:middle }
+.markdown code { font: .9em/1.6 var(--mono); padding:2px 5px; border-radius:4px; background:var(--wash);
+  box-decoration-break:clone; -webkit-box-decoration-break:clone }
+.markdown pre, .markdown blockquote { padding:10px 14px; background:var(--wash); border-radius:6px }
+.markdown pre { overflow:auto; tab-size:4 }
+.markdown pre code { padding:0; background:none }
+.markdown blockquote { border-left:3px solid var(--edge); color:var(--dim) }
+.markdown a { text-decoration:underline; text-underline-offset:3px; color:var(--blue) }
+.markdown hr { margin:18px 0; border:0; border-top:1px solid var(--edge) }
+.markdown .md-table { overflow:auto; border:1px solid var(--edge); border-radius:6px }
+.markdown .md-table :is(td,th) { padding:7px 10px; min-width:6em; position:static }
+.markdown > :first-child, .markdown blockquote > :first-child { margin-top:0 }
+.markdown > :last-child, .markdown blockquote > :last-child { margin-bottom:0 }
 .tip { padding:12px 16px; border-radius:7px; background:var(--tint) }
 .tip strong { color:var(--teal) }
 .behavior { display:grid; grid-template-columns:1fr 1fr; gap:12px }
@@ -185,6 +210,7 @@ tr:last-child td { border-bottom:0 }
 .inline:hover { outline:1px solid var(--ink); border-radius:4px }
 @media(max-width:620px) {
   .cases, .cases tbody { display:block; min-width:0 }
+  .cases { position:relative }
   .cases thead { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%) }
   .cases tr { display:grid; grid-template-columns:minmax(0,1fr) auto; padding:10px 13px;
     gap:5px 8px; border-bottom:1px solid var(--edge) }

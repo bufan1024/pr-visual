@@ -47,13 +47,66 @@
     menu.onchange = () => onChange(menu.value);
     return menu;
   }
-  function external(url, title) {
+  function external(url, title, cls = "btn") {
     if (!url || !/^https:\/\//i.test(url)) return null;
-    const link = el("a", "btn", title + " ↗");
+    const link = el("a", cls, title, " ↗");
     link.href = url;
     link.target = "_blank";
     link.rel = "noopener noreferrer";
     return link;
+  }
+  // PR and issue bodies are untrusted. Build only known elements from Markdown
+  // tokens. Never insert author HTML or fetch images from a report.
+  function markdown(source) {
+    function render(token) {
+      const children = token.tokens?.map(render);
+      switch (token.type) {
+        case "space": case "def": return null;
+        case "heading": return el("h" + token.depth, "", children);
+        case "paragraph": return el("p", "", children);
+        case "strong": case "em": case "del": case "blockquote": case "br": case "hr":
+          return el(token.type, "", children);
+        case "codespan": {
+          // Prefer path and identifier boundaries over splitting a long word on narrow screens.
+          if (token.text.length < 28) return el("code", "", token.text);
+          const code = el("code", "");
+          for (const part of token.text.split(/(?<=[/_])|(?<=[a-z0-9])(?=[A-Z])/)) {
+            if (code.hasChildNodes()) code.append(el("wbr"));
+            code.append(part);
+          }
+          return code;
+        }
+        case "code": return el("pre", "", el("code", "", token.text));
+        case "text": return children ? span("", children) : token.text;
+        case "link": return external(token.href, children, "") || span("", children);
+        case "image": return token.text || "图片";
+        case "list": {
+          const items = el(token.ordered ? "ol" : "ul", "", token.items.map(item =>
+            el("li", item.task ? "task" : "", item.tokens.map(render))));
+          if (token.ordered) items.start = token.start;
+          return items;
+        }
+        case "checkbox": {
+          const check = el("input", "");
+          check.type = "checkbox";
+          check.disabled = true;
+          check.checked = token.checked;
+          return check;
+        }
+        case "table": {
+          const row = cells => el("tr", "", cells.map(cell =>
+            el(cell.header ? "th" : "td", "", cell.tokens.map(render))));
+          return box("md-table", el("table", "", el("thead", "", row(token.header)),
+            el("tbody", "", token.rows.map(row))));
+        }
+        default: return token.text ?? token.raw;
+      }
+    }
+    try {
+      return box("markdown", window.marked.lexer(source, { gfm:true, breaks:true }).map(render));
+    } catch {
+      return el("p", "secondary", source);
+    }
   }
   const counts = files => span("counts", span("green", "+" + sum(files, "additions")),
     span("red", "−" + sum(files, "deletions")));
@@ -256,11 +309,11 @@
         box("prose actions",
           context && box("prose",
             el("strong", "", "作者描述 · 采集时"), el("p", "", data.original_title),
-            el("p", "secondary", context.body || "没有可展示的 PR 正文。"),
+            context.body ? markdown(context.body) : el("p", "secondary", "没有可展示的 PR 正文。"),
             context.issues.length > 0 && box("prose", el("strong", "", "关联 Issue · 采集时"),
               context.issues.map(issue => box("",
                 box("row", external(repo + "/issues/" + issue.number, "#" + issue.number),
-                  issue.title || issue.unavailable), issue.body && el("p", "secondary", issue.body)))),
+                  issue.title || issue.unavailable), issue.body && markdown(issue.body)))),
             context.commits.length > 0 && el("details", "locations", el("summary", "", "提交摘要"),
               context.commits.map(c => box("row", external(repo + "/commit/" + c.sha, short(c.sha)), c.subject))),
             context.notes.map(note => box("secondary", note))),

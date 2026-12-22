@@ -4,4 +4,4 @@ PR Visual builds on Stefan Schimanski’s [Visual Review 0.2.0](https://github.c
 
 The interface design draws on [PR Review Skill](https://github.com/robert-northmind/pr-review-skill), [Review Walkthrough](https://github.com/trailofbits/skills/tree/main/plugins/review-walkthrough), [Two-Pass Review](https://github.com/irodion/two-pass-review) and [Review Helper](https://github.com/antoinebou12/ReviewHelper). Their source files are not bundled.
 
-Vendored graph libraries carry individual license notices beside their distributions. Generated reports retain these notices.
+The bundled graph libraries and [Marked](https://github.com/markedjs/marked) carry individual license notices beside their distributions. Generated reports retain these notices.
