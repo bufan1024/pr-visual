@@ -17,7 +17,7 @@ _HELPERS = Path(__file__).resolve().with_name("impact")
 _LIMIT_FILES = 3000
 _LIMIT_BYTES = 24 * 1024 * 1024
 _LIMIT_SOURCE = 1024 * 1024
-TS_JS_SUFFIXES = (".ts", ".tsx", ".js", ".jsx", ".mts", ".cts", ".mjs", ".cjs", ".vue")
+TS_JS_SUFFIXES = (".ts", ".tsx", ".js", ".jsx", ".mts", ".cts", ".mjs", ".cjs", ".vue", ".svelte")
 SUPPORTED_SUFFIXES = (".go", ".py", ".java", *TS_JS_SUFFIXES)
 _SKIP_DIRS = {".git", "node_modules", "vendor", ".next", ".yarn"}
 
@@ -257,7 +257,7 @@ def analyze(repo: Path, revision: str, changes: list[dict], *, side: str = "new"
          "使用本仓 AST 与类型信息，未加载外部依赖或筛选构建标签。接口派发可能遗漏。"),
         ("TypeScript/JS", TS_JS_SUFFIXES,
          _typescript, "需 Node.js 与仓库外的 TypeScript 编译器",
-         "仅用快照中的本地包入口，未加载 tsconfig 或第三方依赖。未解析 .svelte 文件，动态调用可能遗漏。"),
+         "仅用快照中的本地包入口，未加载 tsconfig 或第三方依赖。 .svelte 文件仅分析内联脚本，动态调用可能遗漏。"),
     ]
     for language, suffixes, command, dependency, limits in analyzers:
         ranges = [

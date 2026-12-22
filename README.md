@@ -99,7 +99,9 @@ Java 可选使用 JDK 17+ 的编译器语法树，直接在内存中解析快照
 
 Vue 单文件组件使用内联 `<script>` 和 `<script setup>` 中的 JS/TS 推断直接调用，保留原始路径和行号。不同脚本块独立解析，模板中的事件、外部脚本和编译器宏需要人工确认。
 
-TypeScript、JavaScript 项目还需要 Node.js 和工具目录中的 TypeScript 编译器。默认寻找全局 `tsc`，也可以将 `PR_REVIEW_TYPESCRIPT` 指向受信任的绝对路径 `/path/to/typescript/lib/typescript.js`。静态读取快照内的 package.json，按唯一包名和可用源码入口查找跨包调用。不加载待审项目的编译器、插件、别名配置或第三方依赖。多个可用入口、子路径、动态调用和 .svelte 文件仍需人工确认。
+Svelte 的模块脚本与实例脚本分别解析。支持 `<script module>`、`<script context="module">` 和普通内联脚本。标记中的事件绑定、跨脚本块引用、编译期生成的代码不纳入调用推断。
+
+TypeScript、JavaScript 项目还需要 Node.js 和工具目录中的 TypeScript 编译器。默认寻找全局 `tsc`，也可以将 `PR_REVIEW_TYPESCRIPT` 指向受信任的绝对路径 `/path/to/typescript/lib/typescript.js`。静态读取快照内的 package.json，按唯一包名和可用源码入口查找跨包调用。不加载待审项目的编译器、插件、别名配置或第三方依赖。多个可用入口、子路径和动态调用仍需人工确认。
 
 ### 核对补丁以外的源码
 
