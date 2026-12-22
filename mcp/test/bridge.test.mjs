@@ -35,11 +35,60 @@ const graphReport = {
     { id: 'retryAgain', label: '重试', status: 'added', change: 'retry' },
     { id: 'abort', label: '直接返回', status: 'removed', change: 'retry' },
   ] },
-  scenarios: [{ id: 'timeout', changes: ['retry'], before_path: ['entry', 'send', 'abort'],
-    after_path: ['entry', 'send', 'retryAgain'] }, { id: 'success', changes: ['retry'], after_path: ['send'] }],
+  scenarios: [
+    { id: 'timeout', title: '超时', input: '首次请求超时', before: '返回', after: '重试',
+      changes: ['retry'], before_path: ['entry', 'send', 'abort'], after_path: ['entry', 'send', 'retryAgain'] },
+    { id: 'success', title: '正常', input: '首次成功', before: '成功', after: '成功',
+      changes: ['retry'], after_path: ['send'], prompt: 'never forward' },
+  ],
+};
+const timeoutSummary = {
+  title: '超时', input: '首次请求超时', before: '返回', after: '重试',
+  beforePath: ['请求入口', '发起请求', '直接返回'], afterPath: ['请求入口', '发起请求', '重试'],
+  anchors: [oldAnchor, anchor].map(a => ({ ...a, changeId: 'retry' })), truncated: false,
 };
 const node = { head, snapshot: 'unique', nodeId: 'send', mode: 'compare', scenarioId: 'timeout' };
 const readRef = text => JSON.parse(text.split('\n').at(-1));
+
+test('a scenario without findings shares only IDs until an explicit ask', async () => {
+  const { app, context, messages } = host();
+  const base = 'b'.repeat(40);
+  const review = { ...graphReport, revision: { head, merge_base: base }, findings: [] };
+  const bridge = createBridge(app, 'example', review);
+  const scope = { head, snapshot: 'unique', scenarioId: 'success', scenario: 'never forward' };
+  assert.ok(await bridge.context(scope));
+  assert.deepEqual(readRef(context[0].content[0].text), {
+    head, snapshot: 'unique', reportId: 'example', scenarioId: 'success',
+  });
+  const question = '哪一步发生变化？';
+  const preview = bridge.preview('ask', scope, question);
+  assert.doesNotMatch(preview, /never forward|首次请求超时|relatedFindingIds/);
+  assert.deepEqual(readRef(preview), {
+    head, snapshot: 'unique', reportId: 'example', scenarioId: 'success', mergeBase: base,
+    scenario: { title: '正常', input: '首次成功', before: '成功', after: '成功',
+      beforePath: [], afterPath: ['发起请求'], anchors: timeoutSummary.anchors, truncated: false },
+  });
+  for (const invalid of [{ head: 'other' }, { snapshot: 'stale' }, { snapshot: undefined },
+    { scenarioId: 'missing' }, { findingId: 'f1' }, { changeId: 'other' }, { moduleId: 'other' }, anchor]) {
+    assert.equal(await bridge.request('ask', { ...scope, ...invalid }, question), 'invalid');
+  }
+  assert.equal(messages.length, 0);
+  assert.equal(await bridge.request('ask', scope, question), 'accepted');
+  assert.equal(messages.length, 1);
+  assert.equal(messages[0].content[0].text, preview);
+});
+
+test('scenario excerpts bound paths, anchors and text', () => {
+  const changes = Array.from({ length: 5 }, (_, i) => ({ ...graphReport.changes[0], id: 'c' + i }));
+  const review = { ...graphReport, changes, scenarios: [{ ...graphReport.scenarios[0],
+    input: 'X'.repeat(2000), before_path: Array(40).fill('entry'), changes: changes.map(c => c.id) }] };
+  const bridge = createBridge(host().app, 'example', review);
+  const { scenario } = readRef(bridge.preview('ask', { head, snapshot: 'unique', scenarioId: 'timeout' }, '?'));
+  assert.equal(scenario.input.length, 350);
+  assert.equal(scenario.beforePath.length, 12);
+  assert.equal(scenario.anchors.length, 6);
+  assert.equal(scenario.truncated, true);
+});
 
 test('a node follow-up includes only risks on the selected scenario', () => {
   const review = {
@@ -67,7 +116,7 @@ test('nodes sharing a change have independent selection, preview and confirmed e
     const preview = bridge.preview('ask', scope, '何时执行？');
     assert.equal(messages.length, count);
     assert.match(preview, /只读.*勿修改或发布/);
-    assert.deepEqual(readRef(preview), { ...location, node: {
+    assert.deepEqual(readRef(preview), { ...location, scenario: timeoutSummary, node: {
       label, status: nodeId === 'send' ? 'modified' : 'added', before: '失败即返回', after: '先重试',
       anchors: [oldAnchor, anchor],
     } });
@@ -87,7 +136,7 @@ test('a context-only node can be queried without claiming another change or send
   assert.deepEqual(readRef(context[0].content[0].text), { ...scope, reportId: 'example' });
   assert.equal(await bridge.request('ask', scope, '入口在哪里？'), 'accepted');
   assert.deepEqual(readRef(messages[0].content[0].text), { ...scope, reportId: 'example',
-    node: { label: '请求入口', status: 'unchanged', anchors: [] } });
+    scenario: timeoutSummary, node: { label: '请求入口', status: 'unchanged', anchors: [] } });
   const offline = createBridge(host({}).app, 'example', graphReport);
   assert.equal(offline.preview('ask', scope, '入口在哪里？'), messages[0].content[0].text);
   assert.equal(await offline.request('ask', scope, '入口在哪里？'), 'unsupported');

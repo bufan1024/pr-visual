@@ -916,7 +916,8 @@
       const a = finding?.anchor || focus;
       return {
         head:revision.head, moduleId:c?.module || moduleId || (node ? undefined : group?.id),
-        ...(node && { nodeId:node.id, mode, snapshot:data.snapshot_id }),
+        ...((node || scenario) && { snapshot:data.snapshot_id }),
+        ...(node && { nodeId:node.id, mode }),
         changeId:c?.id, findingId:finding?.id, scenarioId:scenario?.id,
         file:a?.file || file, side:a?.side, line:a?.line
       };
@@ -1004,6 +1005,10 @@
         }
         if (host?.preview) confirm.disabled = true;
         const target = { repo:revision.repo, snapshot:data.snapshot_id, ...ref };
+        if (scope.scenario) {
+          target.mergeBase = revision.merge_base;
+          target.scenario = scenarioContext(data, scope.scenario);
+        }
         if (scope.node) {
           const { node, change } = scope;
           const related = nodeFindings(node, scope.scenario);

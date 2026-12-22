@@ -19,7 +19,8 @@ MCP_LIMIT = 16 * 1024 * 1024  # mcp/reports.mjs
 
 def shell(data=None):
     css = (ASSETS / "viewer.css").read_text(encoding="utf-8")
-    js = (ASSETS / "viewer.js").read_text(encoding="utf-8")
+    js = "\n".join((ASSETS / name).read_text(encoding="utf-8")
+                   for name in ("scenario-context.cjs", "viewer.js"))
     # Inline upstream libraries and their license texts. There is no CDN dependency.
     scripts = []
     for name, file in (("cytoscape", "cytoscape-3.33.4.min.js"),
