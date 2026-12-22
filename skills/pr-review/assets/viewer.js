@@ -119,6 +119,7 @@
       share({ moduleId:group?.id });
       impactChange = "";
       impactSide = "";
+      impactDepth = "direct";
       selectedScenario = null;
       currentNode = null;
       selectedRisk = null;
@@ -1087,12 +1088,13 @@
         box("panel", shownFiles().map(f => noteEditor(f.path, true))));
     }
 
-    let impactChange = "", impactSide = "";
+    let impactChange = "", impactSide = "", impactDepth = "direct";
     let onlyUntouched = false;
     function showImpact(id) {
       if (group && id && !changes.some(c => c.id === id && c.module === group.id)) group = null;
       impactChange = id;
       impactSide = "";
+      impactDepth = "direct";
       onlyUntouched = false;
       go("impact");
     }
@@ -1100,12 +1102,17 @@
       const calls = subset(list(data.impact), "change");
       const oldFiles = new Map(files.filter(f => f.status !== "added").map(f => [f.old_path, f]));
       const available = changes.filter(c => calls.some(a => a.change === c.id));
+      const levels = [["direct","直接调用"]];
+      if (calls.some(c => c.via)) levels.push(["via","间接调用 · 两跳"]);
+      if (calls.some(c => c.confidence === "inferred")) levels.push(["candidate","仅待核实候选"]);
       const sites = new Map();
       for (const call of calls) {
         if (impactChange && call.change !== impactChange) continue;
         if (impactSide && (call.side || "new") !== impactSide) continue;
+        if (impactDepth === "candidate" ? call.confidence !== "inferred" : !!call.via !== (impactDepth === "via")) continue;
         if (onlyUntouched && call.caller_status !== "unchanged") continue;
-        const key = JSON.stringify([call.side || "new", call.file, call.line, call.callee]);
+        const key = JSON.stringify([call.side || "new", call.file, call.line, call.callee, call.confidence,
+          call.via?.file, call.via?.line, call.via?.caller]);
         if (!sites.has(key)) sites.set(key, { ...call, changes:new Set() });
         sites.get(key).changes.add(call.change);
       }
@@ -1117,20 +1124,23 @@
       const menu = select("关联变更", [["","全部变更"], ...available.map(c => [c.id,c.title])],
         impactChange, value => { impactChange = value; draw(); });
       const status = { line:"调用行已改", function:"所在函数已改", unchanged:"调用方未见变更", unknown:"变更情况未知" };
+      function location(site, side) {
+        const file = (side === "old" ? oldFiles : paths).get(site.file);
+        const anchor = {file:file?.path || site.file,side,line:site.line};
+        if (list(file?.rows).some(r => r[side] === site.line)) return evidence(anchor);
+        return box("row", span("path", site.file + ":" + site.line), sourceLink(file || { path:site.file }, anchor));
+      }
       function row(call) {
         const side = call.side || "new";
-        const file = (side === "old" ? oldFiles : paths).get(call.file);
-        const anchor = {file:file?.path || call.file,side,line:call.line};
-        const visible = list(file?.rows).some(r => r[side] === call.line);
         return box("tile",
           box("row", span("kind", side === "old" ? "改动前" : "改动后"),
             span("kind", call.language), el("strong", "path", call.caller),
+            call.via && ["→", el("strong", "path", call.via.caller)],
             "→", el("strong", "path", call.callee), span("spacer"),
             span(call.caller_status === "unchanged" ? "amber" : "secondary",
               status[call.caller_status] || "旧版记录 · 需重新分析"),
-            span("kind", call.confidence === "resolved" ? "静态解析" : "推断")),
-          box("row actions", visible ? evidence(anchor) : span("path", call.file + ":" + call.line),
-            !visible && sourceLink(file || { path:call.file }, anchor),
+            span("kind", call.confidence === "resolved" ? "静态解析" : "推断 · 待核实")),
+          box("row actions", location(call, side), call.via && ["→", location(call.via, side)],
             changes.filter(c => call.changes.has(c.id)).map(c =>
               el("details", "locations", el("summary", "link", c.title),
                 box("row", c.anchors.map(evidence))))));
@@ -1139,12 +1149,15 @@
         el("summary", "", "测试代码", span("count", tests.length)), tests.map(row));
       testList.open = !main.length;
       return box("stack",
-        box("row", menu, calls.some(c => c.side === "old") && select("调用位置版本",
+        box("row", menu, levels.length > 1 && select("调用层级", levels, impactDepth,
+          value => { impactDepth = value; draw(); }),
+          calls.some(c => c.side === "old") && select("调用位置版本",
           [["","全部版本"], ["old","改动前"], ["new","改动后"]], impactSide,
           value => { impactSide = value; draw(); }),
           calls.some(c => c.caller_status) && choice("仅未见变更的调用方", onlyUntouched,
           () => { onlyUntouched = !onlyUntouched; draw(); }, "btn"),
-          span("secondary", sites.size + " 处直接调用 · 同一行同一目标合并展示")),
+          span("secondary", sites.size + (impactDepth === "via" ? " 条两跳路径" :
+            impactDepth === "candidate" ? " 处待核实候选" : " 处直接调用 · 同一行同一目标合并展示"))),
         box("secondary", list(data.impact_notes).length ? data.impact_notes.join(" ") :
           "报告未附加扫描范围。请结合原始代码复核。"),
         main.length > 0 && box("panel", heading("非测试路径", main.length), main.map(row)),

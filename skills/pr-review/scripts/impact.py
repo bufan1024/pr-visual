@@ -272,7 +272,9 @@ def analyze(repo: Path, revision: str, changes: list[dict], *, side: str = "new"
             output = subprocess.run(cmd, input=payload.encode("utf-8"), cwd=_HELPERS,
                                     env=env, capture_output=True, timeout=90, check=True)
             analysis = json.loads(output.stdout)
-            notes.append(f"{language} 仅追踪直接调用。{limits}")
+            notes.append(f"{language} 追踪直接调用和静态解析的两跳调用，推断候选不继续展开。{limits}")
+            if analysis.get("limited"):
+                notes.append(f"{language} 间接调用仅保留前 1,000 条关联。")
             if analysis["invalid"]:
                 notes.append(f"{language} 有 {analysis['invalid']} 个文件存在语法错误。")
             for record in analysis["calls"]:

@@ -156,10 +156,12 @@ throw Error('never executed');
         diff = [{"path": "lib/ledger.ts", "rows": parse_rows(
             "@@ -2,0 +3 @@\n+    save() { return update(5); }")}]
         records, notes = impact.analyze(self.repo, self.commit(), changes, diff_files=diff)
-        self.assertEqual([(r["caller"], r["line"], r["change"], r["changed"]) for r in records],
+        self.assertEqual([(r["caller"], r["line"], r["change"], r["changed"]) for r in records if "via" not in r],
                          [("Store.save", 3, "update", True), ("run", 5, "save", False),
                           ("run", 8, "update", False), ("run", 9, "test", False),
                           ("run", 10, "form", False), ("task", 2, "update", False)], notes)
+        self.assertEqual([(r["line"], r["via"]["caller"], r["via"]["line"], r["callee"])
+                          for r in records if "via" in r], [(5, "Store.save", 3, "update")])
         self.assertTrue(all(r["confidence"] == "resolved" for r in records))
         self.write("page.tsx", "function test(x:any) { x.save(); }")
         self.write("broken.ts", "let ; =")
@@ -213,6 +215,49 @@ function keep() { update(0) }
                  "d/package.json": '{"name":"outside","exports":"../a/src/index.ts"}',
                  "bad/package.json": "{invalid"}
         self.assertEqual(impact._package_paths(files), {})
+
+    @unittest.skipUnless(shutil.which("go"), "requires Go")
+    def test_go_indirect_calls_require_two_static_bindings(self):
+        self.write("app.go", """package app
+type Service interface { Save() }
+type Store struct{}
+func (Store) Save() {}
+func write() { Store{}.Save() }
+func process() { write() }
+func indirect() { process() }
+func dynamic(s Service) { s.Save() }
+func invoke(s Service) { dynamic(s) }
+func deferred() func() { return func(){ Store{}.Save() } }
+func build() { deferred() }
+""")
+        records, notes = impact.analyze(self.repo, self.commit(), [change("save", "app.go", 4)])
+        self.assertEqual([(c["line"], c["via"]["line"]) for c in records if "via" in c], [(6, 5)], notes)
+        self.assertEqual([c["line"] for c in records if c["confidence"] == "inferred"], [8])
+
+    def test_ts_indirect_calls_skip_dynamic_second_hop_and_self_recursion(self):
+        try:
+            impact._typescript(self.repo, impact._environment(self.repo))
+        except FileNotFoundError:
+            self.skipTest("requires Node and a trusted TypeScript compiler")
+        self.write("lib.ts", """export class DB { save() {} }
+export const run = () => new DB().save()
+export function possible(x: any) { x["save"]() }
+export function recursive() { recursive() }
+class One { send() {} }
+class Two { send() {} }
+function dispatch(x: One | Two) { x.send() }
+function handle(x: One | Two) { dispatch(x) }
+""")
+        self.write("client.ts", """import {run as exec, possible} from './lib'
+function read() { exec() }
+function caller(x:any) { possible(x) }
+function top() { read() }
+""")
+        records, notes = impact.analyze(self.repo, self.commit(), [
+            change("save", "lib.ts", 1), change("recursive", "lib.ts", 4), change("one", "lib.ts", 5)])
+        self.assertEqual([(r["file"], r["line"], r["via"]) for r in records if "via" in r],
+                         [("client.ts", 2, {"file": "lib.ts", "line": 2, "caller": "run"})], notes)
+        self.assertEqual([r["line"] for r in records if r["confidence"] == "inferred"], [3, 7])
 
     @unittest.skipUnless(shutil.which("go"), "requires Go")
     def test_deleted_file_uses_previous_caller_coordinates(self):
