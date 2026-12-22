@@ -57,7 +57,8 @@ test('one confirmed comment is pinned to the reviewed revision and line', async 
 test('rejects local reports, unrelated or unverified issues and hidden terminal controls', () => {
   for (const diff of [
     { origin: 'existing' }, { origin: 'uncertain' }, { origin: 'dismissed' },
-    { verification: 'unverified' }, { anchor: { ...anchor, line: 1 } },
+    { verification: 'unverified' }, { verification: 'reproduced' }, { verification: 'ci' },
+    { anchor: { ...anchor, line: 1 } },
     { title: '\u001b[2J' }, { suggested_fix: '\u202eabc' },
   ]) assert.throws(() => prepareComment({ ...report, findings: [{ ...issue, ...diff }] }, 'F1'));
   assert.throws(() => prepareComment({ ...report, source_url: '' }, 'F1'));

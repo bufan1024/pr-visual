@@ -94,6 +94,7 @@ export function createBridge(app, reportId, review, openai) {
     } else if (action === 'publish') {
       const finding = review.findings.find(f => f.id === ref.findingId);
       if (!review.source_url || !review.revision.number || finding?.origin !== 'introduced') return;
+      if (['reproduced', 'ci'].includes(finding.verification) && !finding.check_id) return;
       ref.number = review.revision.number;
       ref.base = review.revision.base;
       ref.issue = { title: finding.title, summary: finding.summary, suggestedFix: finding.suggested_fix };

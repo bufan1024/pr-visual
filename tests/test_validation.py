@@ -5,7 +5,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "skills/pr-review/scripts"))
-from validate_review import validate, assemble
+from collect_diff import snapshot
+from validate_review import ANALYSIS, validate, assemble
 
 
 def fixture():
@@ -17,10 +18,15 @@ class ReviewTest(unittest.TestCase):
         self.data = fixture()
         self.issue = self.data["findings"][0]
 
+    def build(self):
+        snap = snapshot(self.data["revision"], self.data["files"], self.data["original_title"])
+        analysis = {k: self.data[k] for k in ANALYSIS if k in self.data}
+        return assemble(snap, analysis)
+
     def test_valid_and_empty(self):
-        validate(self.data)
+        self.build()
         self.data.update(findings=[], changes=[], scenarios=[], graph={"nodes": [], "edges": []})
-        validate(self.data)
+        self.build()
 
     def test_new_bug_requires_edited_line(self):
         for line in [18, 0, 99]:
@@ -60,12 +66,66 @@ class ReviewTest(unittest.TestCase):
         validate(self.data)
 
     def test_serious_regression_requires_comparison(self):
+        roles = self.issue.pop("comparison")
+        validate(self.data)  # Existing v2 reports remain readable.
+        with self.assertRaisesRegex(ValueError, "comparison"):
+            self.build()
         self.issue["evidence"] = ["same"] * 3
         with self.assertRaises(ValueError):
             validate(self.data)
         self.issue["origin"] = "uncertain"
         self.issue["evidence"] = ["baseline is unavailable"]
-        validate(self.data)
+        self.build()
+
+        self.issue.update(origin="introduced", severity="P0", comparison=roles)
+        del self.issue["evidence"]
+        built = self.build()
+        self.assertEqual(built["findings"][0]["evidence"],
+                         [roles[k] for k in ("baseline", "head", "countercheck")])
+        self.assertNotIn("evidence", self.issue)
+        self.issue["evidence"] = [roles["head"], "another observation"]
+        self.assertEqual(self.build()["findings"][0]["evidence"],
+                         built["findings"][0]["evidence"] + ["another observation"])
+        for value in ("", roles["head"] + " ", None):
+            roles["countercheck"] = value
+            with self.assertRaises(ValueError):
+                self.build()
+
+    def test_checks_pin_claims_to_the_reviewed_version(self):
+        case = self.data["scenarios"][-1]
+        case["verification"] = "ci"
+        validate(self.data)  # Legacy reports without checks can be displayed.
+        with self.assertRaisesRegex(ValueError, "check_id"):
+            self.build()
+        self.issue["verification"] = "ci"
+        case["check_id"] = "retry"
+        record = dict(id="retry", revision=self.data["revision"]["head"],
+                      run_id="19542", result="Failed on the second delivery")
+        self.data["coverage"].update(tests="CI run 19542", checks=[record])
+        with self.assertRaisesRegex(ValueError, "check_id"):
+            self.build()
+        self.issue["check_id"] = "retry"
+        self.build()
+        for invalid in [dict(run_id=""), dict(result=" "), dict(id="other"),
+                        dict(revision=self.data["revision"]["merge_base"]), dict(test="both")]:
+            self.data["coverage"]["checks"] = [{**record, **invalid}]
+            with self.subTest(invalid=invalid), self.assertRaises(ValueError):
+                self.build()
+        self.data["coverage"]["checks"] = [record]
+        self.issue["verification"] = "reproduced"
+        with self.assertRaises(ValueError):
+            self.build()
+        case["verification"] = "reproduced"
+        del record["run_id"]
+        record["test"] = "test_retry"
+        self.build()
+        rev = self.data["revision"]
+        rev["worktree"] = True
+        self.data["snapshot_id"] = snapshot(rev, self.data["files"], self.data["original_title"])["snapshot_id"]
+        with self.assertRaisesRegex(ValueError, "revision"):
+            self.build()
+        record["revision"] = self.data["snapshot_id"]
+        self.build()
 
     def test_graph_tracks_revisions(self):
         case = self.data["scenarios"][0]

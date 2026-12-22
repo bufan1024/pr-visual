@@ -25,7 +25,7 @@ Read the PR intent and the captured patch. For local context use `git show <sha>
 
 ## 3. Check for counterexamples
 
-For possible regressions and serious findings, apply [the comparison checklist](references/verification.md) before delivery. State the behavior at each revision and one concrete reason the suspected path might be safe. Check that defense against real code. Do not elevate a hypothesis just because no counterexample was found.
+For possible regressions and serious findings, apply [the comparison checklist](references/verification.md) before delivery. Check a concrete reason the suspected path might be safe against the actual code. Record the baseline, head and countercheck separately for introduced P0/P1 findings. When marking a finding or scenario as reproduced or backed by CI, reference a matching `coverage.checks` record. Use static analysis or unverified status if no such result is available. Do not elevate a hypothesis just because no counterexample was found.
 
 ## 4. Independent review
 

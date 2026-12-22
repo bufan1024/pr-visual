@@ -68,6 +68,17 @@
     const changes = list(data.changes);
     const skipped = new Map(list(coverage.skipped).map(x => [x.file, x.reason]));
     const reviewed = new Set(list(coverage.reviewed));
+    const checks = new Map(list(coverage.checks).map(c => [c.id, c]));
+    const needsCheck = item => ["ci", "reproduced"].includes(item.verification) && !checks.has(item.check_id);
+    const verification = item => needsCheck(item) ? "报告声明 · 缺少凭据" : label(item.verification);
+    function checkDetail(item) {
+      const check = checks.get(item.check_id);
+      if (!check) return needsCheck(item) && box("notice",
+        "原报告标记为“" + label(item.verification) + "”，未附对应版本的验证记录。");
+      return box("check", box("row", span("eyebrow", check.test ? "测试" : "CI 运行"),
+        span("path", check.test || check.run_id), span("secondary mono", short(check.revision))),
+        el("p", "", check.result));
+    }
     const paths = new Map(files.map(f => [f.path, f]));
     const countsFor = m => list(m.files).map(path => paths.get(path)).filter(Boolean);
     const tabs = new Map([
@@ -227,16 +238,21 @@
     }
     function riskDetail(f) {
       const change = changes.find(c => c.id === f.change);
+      const comparison = f.comparison;
+      const extra = list(f.evidence).filter(text => !comparison || !Object.values(comparison).includes(text));
       return el("article", "panel pad prose",
-        box("row", badge(f), span("kind", label(f.origin)), span("kind", label(f.verification))),
+        box("row", badge(f), span("kind", label(f.origin)), span("kind", verification(f))),
         el("h3", "", f.title), el("p", "", f.summary),
+        checkDetail(f),
         change && box("behavior", box("", span("eyebrow", "改动前"), el("p", "", change.before)),
           box("", span("eyebrow", "改动后"), el("p", "", change.after))),
         box("row", evidence(f.anchor), list(change?.anchors)
           .filter(a => !f.anchor || a.line !== f.anchor.line || a.file !== f.anchor.file || a.side !== f.anchor.side)
           .map(evidence)),
-        list(f.evidence).length > 0 && box("", el("strong", "", "审查依据"),
-          el("ul", "", f.evidence.map(note => el("li", "", note)))),
+        comparison && box("prose", [["baseline","基准证据"], ["head","新版本证据"], ["countercheck","反例检查"]]
+          .map(([key,title]) => box("", span("eyebrow", title), el("p", "", comparison[key])))),
+        extra.length > 0 && box("", el("strong", "", "审查依据"),
+          el("ul", "", extra.map(note => el("li", "", note)))),
         f.suggested_fix && box("tip", el("strong", "", "修复建议"), el("p", "", f.suggested_fix)),
         agentControls({ finding:f }));
     }
@@ -367,10 +383,11 @@
       const linked = changes.filter(c => list(s.changes).includes(c.id));
       const related = findings.filter(f => list(s.findings).includes(f.id));
       return box("panel pad prose",
-        box("row", el("h3", "", s.title), span("kind", label(s.verification))),
+        box("row", el("h3", "", s.title), span("kind", verification(s))),
         box("", el("strong", "", "输入与前提"), el("p", "", s.input)),
         box("behavior", box("", span("eyebrow", "改动前"), el("p", "", s.before)),
           box("", span("eyebrow", "改动后"), el("p", "", s.after))),
+        checkDetail(s),
         linked.map(c => box("row", c.title, list(c.anchors).map(evidence))),
         related.map(riskLink), agentControls({ scenario:s }));
     }
@@ -386,7 +403,7 @@
           return el("tr", item === s ? "chosen" : "",
             el("td", "", choice(item.title, s === item, () => showScenario(item), "link")),
             el("td", "", item.before), el("td", "", item.after),
-            el("td", "", label(item.verification)),
+            el("td", "", verification(item)),
             el("td", "", related.length ? related.map(f =>
               button(badge(f), () => openRisk(f), "inline", f.title)) : "—"));
         })));
@@ -781,7 +798,7 @@
         actions.push(["fix", "请求修复",
           "请先核对仓库、版本与问题是否可复现。有冲突、版本不符或证据不足时请停止并说明。" +
           "仅修复选中问题，保留其他改动，运行针对性测试并报告结果。请勿提交、推送或发布评论。"]);
-        if (revision.number && data.source_url && scope.finding.origin === "introduced") {
+        if (revision.number && data.source_url && scope.finding.origin === "introduced" && !needsCheck(scope.finding)) {
           actions.push(["publish", "准备评论",
             "请仅准备选中问题的 GitHub 行内评论草稿，列出目标 PR、提交和行号。请勿执行命令、发布或代替我确认。"]);
         }
