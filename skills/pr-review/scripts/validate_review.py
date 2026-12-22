@@ -273,6 +273,7 @@ def validate(data, *, building=False):
               "acceptance requires scenario evidence")
     for call in array(data.get("impact", [])):
         fields(call, "file", "caller", "callee", "language", "change")
+        check(call.get("side", "new") in ("old", "new"), "invalid caller side")
         check(call["change"] in changes and type(call["line"]) is int and call["line"] > 0,
               "unknown caller location or change")
         path = PurePosixPath(call["file"])

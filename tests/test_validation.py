@@ -189,7 +189,7 @@ class ReviewTest(unittest.TestCase):
         for status in ("line", "function", "unchanged", "unknown"):
             self.data["impact"] = [dict(row, caller_status=status, changed=status in ("line", "function"))]
             validate(self.data)
-        for invalid in [dict(file="../other"), dict(line=0), dict(confidence="trace"), dict(change="other"),
+        for invalid in [dict(file="../other"), dict(line=0), dict(side="any"), dict(confidence="trace"), dict(change="other"),
                         dict(caller_status="no"), dict(caller_status="line"),
                         dict(caller_status="unknown", changed=True)]:
             self.data["impact"] = [{**row, **invalid}]
