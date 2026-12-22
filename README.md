@@ -103,3 +103,9 @@ npm --prefix mcp test
 - **追问 Agent** 选中流程节点后核对问题，点击「发送到当前聊天」。支持消息的宿主会在原对话中发起追问。独立 HTML 支持复制请求。
 - **请求修复** 由当前 Agent 复核对应版本、修改工作区、运行测试。请求不包含推送或发布授权。
 - **准备评论** 仅对 GitHub PR 中本次引入的问题显示。MCP 工具保持只读。实际发布单条评论需要用户在交互式终端核对报告生成的正文、账号、PR 和提交，详见[发布步骤](mcp/README.md#在-github-发布一条行内评论)。
+
+### 一起安装或升级 Codex 插件和 MCP
+
+在可信的本地 Git 仓库运行 `python3 scripts/install-local.py --prepare-only`，将当前 HEAD 打包到用户目录并安装、测试 MCP 依赖。确认使用该版本时运行 `python3 scripts/install-local.py`，这会将 Codex 中的 pr-visual-local 来源和 pr-visual 服务切换到这个版本。只打包已提交的内容。原有版本目录和报告保留，新会话加载更新。
+
+默认使用 `~/.pr-visual/reports`，已有自定义目录时通过 `--reports-dir` 指定。该命令适用于默认 stdio 配置，使用自定义环境变量或不同宿主的用户可只准备运行目录，按上面的步骤手动接入。

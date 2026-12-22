@@ -8,7 +8,7 @@ import { readReview, reportDirectory, reportId, viewer } from './reports.mjs';
 
 const { values } = parseArgs({ options: { 'reports-dir': { type: 'string' } } });
 const dir = reportDirectory(values['reports-dir']);
-const server = new McpServer({ name: 'pr-visual', version: '0.3.2' });
+const server = new McpServer({ name: 'pr-visual', version: '0.4.0' });
 
 function application() {
   const shell = viewer(['shell']);
@@ -26,7 +26,7 @@ const modes = ['inline', 'fullscreen'];
 for (const mode of modes) {
   const expanded = mode === 'fullscreen';
   const name = expanded ? 'show_review_expanded' : 'show_review';
-  const resourceUri = 'ui://pr-visual/review-v7-' + mode + '.html';
+  const resourceUri = 'ui://pr-visual/review-v0-4-0-' + mode + '.html';
   registerAppResource(server, name, resourceUri, {}, async () => ({
     contents: [{
       uri: resourceUri, mimeType: RESOURCE_MIME_TYPE, text: html ??= application(),
