@@ -154,6 +154,11 @@ select[aria-label="切换场景"] { font-size:16px; font-weight:650 }
 .line.highlight { box-shadow:inset 4px 0 var(--amber); outline:1px solid var(--amber); outline-offset:-1px }
 .expand { padding:5px 10px; display:block; width:100%; text-align:center; font-size:12px; position:sticky; left:0 }
 .expand:hover { text-decoration:underline }
+.pager { position:sticky; top:0; z-index:2; padding:8px 12px; gap:6px;
+  background:var(--card); border-bottom:1px solid var(--edge) }
+.pager select, .pager .btn { min-height:30px; padding:4px 8px; font-size:12px }
+.paged, .batch { min-width:0 }
+.nav .batch { max-width:100% }
 .choice-list { max-height:58vh; overflow:auto }
 @media(max-width:760px) {
   .pad { padding:13px }
