@@ -61,3 +61,23 @@ Add a top-level `graph` for meaningful flows. Nodes use `{id,label,status,change
 Include `before_path` and `after_path` on each scenario as ordered arrays of connected node IDs. A path may revisit a node for a retry. Added items only exist after, removed items only before. Omit the graph and paths for changes without a meaningful flow. Always allow diagrams without findings.
 
 Each added, removed or modified node must name a `change` with code anchors. A scenario's `findings` must include only the issues triggered by that input. If two edges can connect the same nodes in the same revision, give them distinct `id` values. Use `before_edges` or `after_edges` on the scenario to select one edge per step. For example, `"before_path":["start","send","end"],"before_edges":[null,"timeout"]` selects the timeout branch for the second step. Use `null` only for unambiguous steps. Omit these arrays for ordinary paths.
+
+## Compare event order
+
+For asynchronous work or retries, optionally add `timeline` to a scenario. Supply ordered `before` and `after` lists. Either side may be empty. Use the same participant names across both revisions. Each event has `from`, `to` and `label`. An optional `change` refers to one of the scenario's changes with an anchor on that side. The lists can be shown even without a graph.
+
+```json
+{
+  "before": [
+    {"from":"保存任务","to":"存储","label":"写入缓存","observed":true},
+    {"from":"清理任务","to":"存储","label":"读取旧值并删除","observed":true}
+  ],
+  "after": [
+    {"from":"订阅器","to":"保存任务","label":"排入微任务","change":"save"},
+    {"from":"清理任务","to":"存储","label":"读到空值","observed":true},
+    {"from":"保存任务","to":"存储","label":"写回旧缓存","observed":true}
+  ]
+}
+```
+
+Steps default to static inferences. Set `observed: true` only if the scenario's referenced test or CI record captures that specific event on the indicated side. A passing test or a final state alone does not establish the intermediate order. Do not invent timing from the spacing of steps.

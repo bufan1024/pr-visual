@@ -463,11 +463,45 @@
       return box("panel", title,
         box("table-scroll", table));
     }
+    function timelineView(s) {
+      const { before, after } = s.timeline;
+      const actors = [...new Set([...before, ...after].flatMap(e => [e.from, e.to]))];
+      const centers = new Map(actors.map((name, i) => [name, 100 * (i + .5) / actors.length]));
+      function lane(events, title, side) {
+        const labels = box("participants", actors.map(name => span("", name)));
+        labels.setAttribute("aria-hidden", "true");
+        const rows = events.map(event => {
+          const from = centers.get(event.from), to = centers.get(event.to);
+          const arrow = box("message" + (from > to ? " reverse" : from === to ? " local" : ""));
+          arrow.setAttribute("aria-hidden", "true");
+          arrow.style.left = Math.min(from, to) + "%";
+          arrow.style.width = Math.abs(from - to) + "%";
+          const change = changes.find(c => c.id === event.change);
+          const anchor = change?.anchors.find(a => a.side === side);
+          const observed = event.observed && checks.has(s.check_id);
+          return el("li", "", arrow,
+            span("participants-text", event.from === event.to ? event.from : event.from + " → " + event.to),
+            box("row", span("", event.label),
+              span(observed ? "eyebrow" : "secondary", observed ?
+                (s.verification === "ci" ? "CI 记录" : "实测") : "静态推断"),
+              anchor && button("L" + anchor.line, () => openFile(anchor.file, anchor), "path link",
+                title + " · " + change.title + " · " + where(anchor))));
+        });
+        return el("section", "pad", el("h3", "", title),
+          events.length ? [labels, el("ol", "", rows)] : empty("未提供该版本的事件。"));
+      }
+      const pair = box("sequences" + (actors.length > 4 ? " compact-list" : ""),
+        lane(before, "改动前", "old"), lane(after, "改动后", "new"));
+      pair.style.setProperty("--actors", String(actors.length));
+      const title = heading("事件时序");
+      title.append(span("secondary", "每侧按发生顺序排列，间距不表示耗时"));
+      return box("panel timeline", title, pair);
+    }
     function scenarioView() {
       const batch = shownScenarios();
       if (!batch.length) return empty("当前范围没有报告场景。");
       const s = batch.includes(selectedScenario) ? selectedScenario : batch[0];
-      return box("stack", scenarioDetail(s, batch),
+      return box("stack", scenarioDetail(s, batch), s.timeline && timelineView(s),
         nodes.length > 0 && graphPanel(s, true));
     }
 

@@ -137,6 +137,28 @@ class ReviewTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "unavailable"):
             validate(self.data)
 
+    def test_scenario_timeline_requires_matching_observations_and_code(self):
+        scene = self.data["scenarios"][-1]
+        event = scene["timeline"]["after"][0]
+        self.build()
+        for invalid in [{"from": ""}, {"label": None}, {"change": "missing"}, {"observed": "true"}]:
+            scene["timeline"]["after"][0] = {**event, **invalid}
+            with self.subTest(invalid=invalid), self.assertRaises(ValueError):
+                self.build()
+        scene["timeline"]["after"][0] = {**event, "observed": True}
+        with self.assertRaisesRegex(ValueError, "scenario check"):
+            validate(self.data)
+        scene.update(verification="reproduced", check_id="log")
+        self.data["coverage"]["checks"] = [dict(id="log", test="TestRetry", result="Recorded first mark",
+                                               revision=self.data["revision"]["head"])]
+        self.build()
+        self.data["changes"][0]["anchors"] = [self.issue["anchor"]]
+        with self.assertRaisesRegex(ValueError, "same side"):
+            self.build()
+        scene["timeline"] = dict(before=[], after=[])
+        with self.assertRaisesRegex(ValueError, "empty timeline"):
+            self.build()
+
     def test_caller_validation(self):
         row = dict(file="orders.go", line=3, caller="submit", callee="refund", changed=False,
                    change=self.data["changes"][0]["id"], confidence="resolved", language="Go")

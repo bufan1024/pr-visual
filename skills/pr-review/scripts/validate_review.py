@@ -184,6 +184,20 @@ def validate(data, *, building=False):
         for key in array(item["findings"]):
             check(key in findings and findings[key]["change"] in item["changes"],
                   "scenario links an unrelated finding")
+        if "timeline" in item:
+            timeline = item["timeline"]
+            check(isinstance(timeline, dict) and set(timeline) == {"before", "after"}, "invalid timeline")
+            check(timeline["before"] or timeline["after"], "empty timeline")
+            for key, side in (("before", "old"), ("after", "new")):
+                for event in array(timeline[key]):
+                    fields(event, "from", "to", "label")
+                    check(isinstance(event.get("observed", False), bool), "invalid timeline observation")
+                    if event.get("observed"):
+                        check(item.get("check_id") in checks, "observed event needs a scenario check")
+                    if "change" in event:
+                        change = text(event["change"])
+                        check(change in item["changes"] and any(a["side"] == side for a in changes[change]["anchors"]),
+                              "timeline change needs a scenario anchor on the same side")
     for call in array(data.get("impact", [])):
         fields(call, "file", "caller", "callee", "language", "change")
         check(call["change"] in changes and type(call["line"]) is int and call["line"] > 0,
