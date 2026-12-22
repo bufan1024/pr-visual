@@ -17,7 +17,7 @@ _HELPERS = Path(__file__).resolve().with_name("impact")
 _LIMIT_FILES = 3000
 _LIMIT_BYTES = 24 * 1024 * 1024
 _LIMIT_SOURCE = 1024 * 1024
-TS_JS_SUFFIXES = (".ts", ".tsx", ".js", ".jsx", ".mts", ".cts", ".mjs", ".cjs")
+TS_JS_SUFFIXES = (".ts", ".tsx", ".js", ".jsx", ".mts", ".cts", ".mjs", ".cjs", ".vue")
 SUPPORTED_SUFFIXES = (".go", ".py", ".java", *TS_JS_SUFFIXES)
 _SKIP_DIRS = {".git", "node_modules", "vendor", ".next", ".yarn"}
 
@@ -284,6 +284,10 @@ def analyze(repo: Path, revision: str, changes: list[dict], *, side: str = "new"
             if not files:
                 continue
             packages = _package_paths(files, notes) if ".ts" in suffixes else {}
+            components = {}
+            if ".ts" in suffixes:
+                from component_sources import replace_scripts
+                components, ranges = replace_scripts(files, ranges, notes)
             payload = json.dumps({"files": files, "ranges": ranges, "packages": packages}, ensure_ascii=False)
             output = subprocess.run(cmd, input=payload.encode("utf-8"), cwd=_HELPERS,
                                     env=env, capture_output=True, timeout=90, check=True)
@@ -297,6 +301,13 @@ def analyze(repo: Path, revision: str, changes: list[dict], *, side: str = "new"
             if analysis["invalid"]:
                 notes.append(f"{language} 有 {analysis['invalid']} 个文件存在语法错误。")
             for record in analysis["calls"]:
+                if (record["file"] in components or record["change"].startswith("\0")
+                        or record.get("via", {}).get("file") in components):
+                    if "via" in record:
+                        continue
+                    record["file"] = components.get(record["file"], record["file"])
+                    record["change"] = record["change"].removeprefix("\0")
+                    record["confidence"] = "inferred"
                 status = _caller_status(record, edits)
                 results.append({**record, "language": language, "side": side, "caller_status": status,
                                 "changed": status in ("line", "function")})
