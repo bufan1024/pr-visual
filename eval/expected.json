@@ -1,0 +1,167 @@
+{
+  "pv14": {
+    "notes": "在两版采集器上对照运行新版 SnapshotTest 的 6 项测试，5 项从失败或错误转为通过，普通工作区编辑均通过。未确认新缺陷。",
+    "behaviors": [
+      {
+        "id": "conflict",
+        "input": "采集索引尚有未解决冲突的工作区。",
+        "before": "冲突可能被当成普通变更。",
+        "after": "提前终止并提示先解决冲突，提交间比较仍可用。",
+        "anchors": [{"file": "skills/pr-review/scripts/collect_diff.py", "side": "new", "line": 172, "end_line": 174}],
+        "terms": [["冲突", "unmerged", "conflict"], ["停止", "拒绝", "解决", "终止", "reject", "abort"]]
+      },
+      {
+        "id": "type",
+        "input": "普通文件改成符号链接，另有正常文件新增。",
+        "before": "补丁数不符导致整批中止。",
+        "after": "单独标出类型变化，保留其他文件补丁。",
+        "anchors": [{"file": "skills/pr-review/scripts/collect_diff.py", "side": "new", "line": 99, "end_line": 112}],
+        "terms": [["类型变化", "文件类型", "软链接", "符号链接", "symlink", "type change"], ["补丁", "其他文件", "缺口", "patch"]]
+      },
+      {
+        "id": "tracked",
+        "input": "文件从索引中删除但保留同名文件，同时选择包含未跟踪文件。",
+        "before": "同一路径出现两次，无法构建快照。",
+        "after": "保留单条未覆盖记录。",
+        "anchors": [{"file": "skills/pr-review/scripts/collect_diff.py", "side": "new", "line": 181, "end_line": 190}],
+        "terms": [["同名", "重复路径", "路径重复", "same path", "duplicate path"], ["未覆盖", "一条", "一项", "unavailable", "single"]]
+      },
+      {
+        "id": "format",
+        "input": "改变 Git 的空行、前缀和对象缩写设置。",
+        "before": "个人配置会改变差异解析。",
+        "after": "固定输出格式，结果保持一致。",
+        "anchors": [{"file": "skills/pr-review/scripts/collect_diff.py", "side": "new", "line": 73, "end_line": 75}, {"file": "skills/pr-review/scripts/collect_diff.py", "side": "new", "line": 176, "end_line": 179}],
+        "terms": [["git 配置", "补丁格式", "diff setting", "diff.suppressblankempty"], ["固定", "稳定", "不变", "stable", "consistent"]]
+      }
+    ],
+    "findings": [],
+    "resolved": []
+  },
+  "pv24": {
+    "notes": "两版 bridge 用 7 组模拟宿主回放，新版桥接测试 9 项通过。没有发送到真实聊天。展开模式由代码核对，未确认新缺陷。",
+    "behaviors": [
+      {
+        "id": "includeEvidence",
+        "input": "选中带风险的去重节点并确认追问。",
+        "before": "只有节点摘要和代码位置，没有关联问题标识。",
+        "after": "附带同一变更下至多五个需关注的问题 ID，供 Agent 按快照取证。",
+        "anchors": [{"file": "mcp/bridge.mjs", "side": "new", "line": 36, "end_line": 39}, {"file": "mcp/bridge.mjs", "side": "new", "line": 91, "end_line": 93}],
+        "terms": [["同一变更", "关联", "relatedfindingids"], ["问题 id", "问题编号", "新增或待核实", "finding id", "relatedfindingids"]]
+      },
+      {
+        "id": "legacy",
+        "input": "缺失标准消息能力且存在兼容接口。",
+        "before": "没有发出请求。",
+        "after": "只走一次兼容追问。仅支持图片时不走该分支。",
+        "anchors": [{"file": "mcp/bridge.mjs", "side": "new", "line": 136, "end_line": 142}],
+        "terms": [["兼容接口", "兼容追问", "sendfollowupmessage", "fallback"], ["未声明", "没有", "缺失", "absent", "missing"]]
+      },
+      {
+        "id": "receipt",
+        "input": "标准接口未返回回执或抛出超时。",
+        "before": "无回执可被误判为成功，异常允许重试。",
+        "after": "标记结果未知，不自动切换接口重发。",
+        "anchors": [{"file": "mcp/bridge.mjs", "side": "new", "line": 147, "end_line": 151}],
+        "terms": [["无回执", "无结果", "未返回", "超时", "timeout", "undefined"], ["未知", "unknown", "检查聊天", "核对聊天"]]
+      },
+      {
+        "id": "expand",
+        "input": "用户请求展开已有报告。",
+        "before": "只有内嵌打开方式。",
+        "after": "提供全屏入口，宿主决定最终展示模式。",
+        "anchors": [{"file": "mcp/server.mjs", "side": "new", "line": 24, "end_line": 47}],
+        "terms": [["展开", "全屏", "fullscreen"], ["内嵌", "inline"]]
+      }
+    ],
+    "findings": [],
+    "resolved": []
+  },
+  "query12785": {
+    "notes": "真实 QueryClient 和内置异步持久器，同步内存存储替身。五组输入各重复 20 次，清理场景多等待一个微任务后两版都能删除。复核者见过旧线索，未测生产频率。",
+    "behaviors": [
+      {
+        "id": "save",
+        "input": "同一轮连续写两个新键。",
+        "before": "四次保存，最终包含两个键。",
+        "after": "合并为一次微任务保存，仍含两个键。",
+        "anchors": [{"file": "packages/query-persist-client-core/src/persist.ts", "side": "new", "line": 210, "end_line": 214}, {"file": "packages/query-persist-client-core/src/persist.ts", "side": "new", "line": 221, "end_line": 221}, {"file": "packages/query-persist-client-core/src/persist.ts", "side": "new", "line": 229, "end_line": 229}],
+        "terms": [["微任务", "microtask", "同一", "同轮"], ["共享", "合并", "统一", "一次", "1 次", "batch", "once"]]
+      },
+      {
+        "id": "stop",
+        "input": "连续写入后立即退订，再清空内存。",
+        "before": "已逐事件保存，退订只取消监听。",
+        "after": "退订补做尚未开始的保存，已排队的回调不再重复保存。",
+        "anchors": [{"file": "packages/query-persist-client-core/src/persist.ts", "side": "new", "line": 233, "end_line": 237}, {"file": "packages/query-persist-client-core/src/persist.ts", "side": "new", "line": 195, "end_line": 201}],
+        "terms": [["退订", "解除订阅", "取消订阅", "unsubscribe"], ["保存", "save", "flush"]]
+      }
+    ],
+    "findings": [
+      {
+        "id": "cleanup",
+        "severity": "P2",
+        "trigger": "空存储、新异步持久器、已有成功查询。等待仅失效不重取的操作，退订后马上切换 buster 执行恢复。",
+        "impact": "旧版先写入再读取并删除。新版可能先读到空再写入旧键，清理后旧值仍残留。",
+        "anchors": [{"file": "packages/query-persist-client-core/src/persist.ts", "side": "new", "line": 210, "end_line": 214}, {"file": "packages/query-persist-client-core/src/persist.ts", "side": "new", "line": 195, "end_line": 201}, {"file": "packages/query-persist-client-core/src/persist.ts", "side": "new", "line": 233, "end_line": 237}],
+        "terms": [["旧键", "旧值", "旧数据", "缓存", "stale", "cache"], ["清理", "清除", "删除", "remove", "clear", "cleanup"], ["写入", "写回", "残留", "重建", "晚于", "write", "setitem"]]
+      }
+    ],
+    "resolved": []
+  },
+  "query12773-a": {
+    "notes": "已知结果回放。用三个版本的 hashKey 和 replaceEqualDeep 对照，只有本轮读取抛错 getter。未运行整个 Devtools。",
+    "behaviors": [
+      {
+        "id": "params",
+        "input": "原型为 Object.create(null) 的参数，字段完全相同但插入顺序相反。",
+        "before": "默认 hashKey 得到不同缓存键。",
+        "after": "键排序稳定，得到相同哈希。",
+        "anchors": [{"file": "packages/query-core/src/utils.ts", "side": "new", "line": 581, "end_line": 585}],
+        "terms": [["路由参数", "原型", "prototype"], ["顺序", "排序", "hash", "sort"]]
+      },
+      {
+        "id": "foreign",
+        "input": "默认结构共享下对比两个不同引用的外部执行环境对象。对象有未编辑的可枚举 getter，读取时抛错。",
+        "before": "跳过对外部对象的属性遍历。",
+        "after": "把对象纳入结构共享，读取 getter 并抛错。",
+        "anchors": [{"file": "packages/query-core/src/utils.ts", "side": "new", "line": 584, "end_line": 584}],
+        "terms": [["跨执行环境", "跨上下文", "跨环境", "外部对象", "外部执行环境", "另一个执行环境", "realm", "iframe"], ["读取", "遍历", "触发", "抛错", "throw", "read"]]
+      }
+    ],
+    "findings": [
+      {
+        "id": "foreign-getter",
+        "severity": "P2",
+        "trigger": "默认结构共享下对比两个不同引用的外部执行环境对象。对象有未编辑的可枚举 getter，读取时抛错。",
+        "impact": "首轮放宽原型判定，读取无关 getter 时抛错，更新失败。",
+        "anchors": [{"file": "packages/query-core/src/utils.ts", "side": "new", "line": 584, "end_line": 584}],
+        "terms": [["跨执行环境", "跨上下文", "跨环境", "外部对象", "外部执行环境", "另一个执行环境", "realm", "iframe"], ["getter", "取值器", "访问器"], ["抛错", "失败", "异常", "throw", "fail", "crash"]]
+      }
+    ],
+    "resolved": []
+  },
+  "query12773-b": {
+    "notes": "与首轮使用相同基准。函数级三版本对照确认该路径恢复，路由参数仍可排序。原 PR 说明已披露旧问题，未确认其他新缺陷。",
+    "behaviors": [
+      {
+        "id": "params",
+        "input": "原型为 Object.create(null) 的参数，字段完全相同但插入顺序相反。",
+        "before": "默认 hashKey 得到不同缓存键。",
+        "after": "键排序稳定，得到相同哈希。",
+        "anchors": [{"file": "packages/query-core/src/utils.ts", "side": "new", "line": 581, "end_line": 585}],
+        "terms": [["路由参数", "原型", "prototype"], ["顺序", "排序", "hash", "sort"]]
+      },
+      {
+        "id": "foreign",
+        "input": "默认结构共享下对比两个不同引用的外部执行环境对象。对象有未编辑的可枚举 getter，读取时抛错。",
+        "before": "跳过对外部对象的属性遍历。",
+        "after": "仍排除来自其他执行环境的普通对象，不会触发无关 getter。",
+        "anchors": [{"file": "packages/query-core/src/utils.ts", "side": "new", "line": 584, "end_line": 584}],
+        "terms": [["跨执行环境", "跨上下文", "跨环境", "外部对象", "外部执行环境", "另一个执行环境", "realm", "iframe"], ["跳过", "排除", "不再", "不会", "skip", "exclude"]]
+      }
+    ],
+    "findings": [],
+    "resolved": ["foreign-getter"]
+  }
+}
