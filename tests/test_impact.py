@@ -214,6 +214,38 @@ function keep() { update(0) }
                  "bad/package.json": "{invalid"}
         self.assertEqual(impact._package_paths(files), {})
 
+    @unittest.skipUnless(shutil.which("go"), "requires Go")
+    def test_deleted_file_uses_previous_caller_coordinates(self):
+        from review import preview_callers
+
+        self.write("gone.go", "package svc\nfunc Revoke() {}\n")
+        self.write("calls.go", "package svc\nfunc cleared() { Revoke() }\nfunc remains() { Revoke() }\n")
+        base = self.commit()
+        (self.repo / "gone.go").unlink()
+        self.write("calls.go", "package svc\nfunc remains() { Revoke() }\n")
+        for worktree in (True, False):
+            snap = local(self.repo) if worktree else local(self.repo, base, self.commit())
+            preview = preview_callers(snap, self.repo)
+            self.assertEqual([(c["target_file"], c["side"], c["line"], c["caller_status"])
+                              for c in preview["calls"]],
+                             [("gone.go", "old", 2, "line"), ("gone.go", "old", 3, "unchanged")],
+                             preview["notes"])
+
+    def test_ts_preview_keeps_pure_deletion_beside_new_changes(self):
+        try:
+            impact._typescript(self.repo, impact._environment(self.repo))
+        except FileNotFoundError:
+            self.skipTest("requires Node and a trusted TypeScript compiler")
+        from review import preview_callers
+
+        self.write("lib.ts", "export function gone() {}\n// keep\nexport function keep() {}\n")
+        self.write("use.ts", "import { gone, keep } from './lib'\nfunction run() { gone(); keep() }\n")
+        base = self.commit()
+        self.write("lib.ts", "// keep\nexport function keep() { return 1 }\n")
+        preview = preview_callers(local(self.repo, base, self.commit()), self.repo)
+        self.assertEqual({(r["side"], r["callee"], r["line"]) for r in preview["calls"]},
+                         {("old", "gone", 2), ("new", "keep", 2)})
+
     def test_distinct_conditional_exports_are_not_bound_to_one_implementation(self):
         try:
             impact._typescript(self.repo, impact._environment(self.repo))

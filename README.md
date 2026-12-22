@@ -67,7 +67,7 @@ python3 -m unittest discover -s tests
 
 ### 查找未改动的调用方
 
-审查跨模块改动时，可以先检查新代码行涉及的函数及其直接调用方。输入使用采集到的快照，输出供 Agent 在撰写结论前核对。纯删除、缺失补丁和不支持的语言需要另行检查。
+审查跨模块改动时，可以先检查受影响的函数及其直接调用方。预分析对纯删除片段读取合并基点的旧代码，对新增和替换片段读取新版代码。输入使用采集到的快照，输出供 Agent 在撰写结论前核对。缺失补丁和不支持的语言需要另行检查。
 
 ```sh
 python3 -I skills/pr-review/scripts/review.py impact --snapshot snapshot.json --impact-repo /path/to/repo --output callers.json
@@ -75,7 +75,9 @@ python3 -I skills/pr-review/scripts/review.py impact --snapshot snapshot.json --
 
 生成报告时可加 `--impact-repo /path/to/repo`，需要本地有对应的 head 提交或刚采集的工作区。Go 1.20+ 使用标准库的语法和类型信息查直接调用。AI 提供的证据位置决定分析哪些函数。调用行和所在函数是否改动，按实际补丁判定。相同文件、行和被调符号合并显示，按常见测试目录和文件名分组。未知状态不计入未改动筛选。静态推断可能遗漏接口派发、构建标签和外部依赖。可在「影响范围」查看未覆盖原因。
 
-每种分析最多读取 3,000 个文件、总计 24 MiB，单文件不超过 1 MiB。跳过 vendor、node_modules 和符号链接。缺少工具时仍可生成其余报告。工作区快照记录是否包含未跟踪文件及仓库根路径的摘要，分析前后会核对快照。
+同一项变更的同一个文件优先采用改后证据。删除函数时单列变更并提供改前行号，本地有合并基点即可查旧调用。可在「影响范围」按版本筛选。改前记录只说明旧版存在调用，仍需核对新版是否保留。
+
+每个版本的每种分析最多读取 3,000 个文件、总计 24 MiB，单文件不超过 1 MiB。跳过 vendor、node_modules 和符号链接。缺少工具时仍可生成其余报告。工作区快照记录是否包含未跟踪文件及仓库根路径的摘要，分析前后会核对快照。
 
 TypeScript、JavaScript 项目还需要 Node.js 和工具目录中的 TypeScript 编译器。默认寻找全局 `tsc`，也可以将 `PR_REVIEW_TYPESCRIPT` 指向受信任的绝对路径 `/path/to/typescript/lib/typescript.js`。静态读取快照内的 package.json，按唯一包名和可用源码入口查找跨包调用。不加载待审项目的编译器、插件、别名配置或第三方依赖。多个可用入口、子路径、动态调用和 .svelte 文件仍需人工确认。
 

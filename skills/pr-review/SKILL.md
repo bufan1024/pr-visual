@@ -29,7 +29,7 @@ For cross-module or risky Go/TS/JS changes with a matching local repository, ins
 python3 -I "$S/review.py" impact --snapshot "$D/snapshot.json" --impact-repo "$REPO_ROOT" --output "$D/callers.json"
 ```
 
-Check the snapshot ID. Start with unchanged callers of changed functions and inspect the reported limits. This pass uses new lines only. Manually inspect removed code, callers outside supported languages and unresolved imports. No match is inconclusive.
+Check the snapshot ID. Start with unchanged callers of changed functions and inspect the reported limits. The preview uses head anchors for changed blocks and merge-base anchors for deletion-only blocks. Old-side results describe historical callers. Verify which still exist at head. Check replacements, callers outside supported languages and unresolved imports manually. No match is inconclusive.
 
 1. Group changed files by user-visible behavior. Identify the entry point, relevant unchanged callers, persistence and error exits before proposing defects. On large reviews, prioritize shared contracts and high-risk paths. Record any omissions explicitly. When a field changes how it is validated, transformed, stored or sent, add the relevant scenario data flow. Use symbolic field names only. Never include live values, credentials, identities or payloads.
 2. Compare the same input at both revisions. Cover normal, boundary and failure cases where relevant, including what should stay the same. Put the most informative cases first. Explain the intended benefit even when there are no findings.
@@ -53,7 +53,7 @@ Read [the analysis contract](references/review-schema.md) and author `$D/analysi
 python3 -I "$S/review.py" build --snapshot "$D/snapshot.json" --analysis "$D/analysis.json" --output "$D/review.json"
 ```
 
-When a local repository contains the exact head and Go or TypeScript/JS is in scope, add `--impact-repo "$REPO_ROOT"` to build. This optional step scans direct callers at new-side anchors. For worktrees, the snapshot must still match. Inspect `impact` and `impact_notes` before delivery. Check important uncovered callers manually and revise the analysis if needed. Treat missing results as inconclusive.
+When a local repository contains the exact head and Go or TypeScript/JS is in scope, add `--impact-repo "$REPO_ROOT"` to build. Give a removed function its own change with an old-side anchor. For each change and file, the scan uses head anchors if present, otherwise merge-base anchors. For worktrees, the snapshot must still match. Inspect `impact` and `impact_notes` before delivery. Check important uncovered callers manually and revise the analysis if needed. Treat missing results as inconclusive.
 
 For repeat reviews, read the previous report first. Reuse a finding ID only for the same root cause and trigger. Revisit each previous issue and record the outcome in the summary. Use `--previous "$PREVIOUS_JSON"` on build. Include `--impact-repo` when the local repository contains both heads, even outside Go and JS projects. Only mark an absent issue as resolved via `coverage.checks[].resolves` when the recorded test or CI run actually verifies the fix. Do not equate absence with a fix. Mark coverage gaps for removed files and unavailable patches.
 

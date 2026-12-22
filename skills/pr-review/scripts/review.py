@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+from itertools import groupby
 import json
 import os
 import sys
@@ -72,6 +73,18 @@ def add_callers(data, repo):
     version = "WORKTREE" if rev.get("worktree") else rev["head"]
     calls, notes = analyze(repo, version, data["changes"], diff_files=data["files"],
                            include_untracked=untracked)
+    # A paired before/after anchor already has a head target. Scan old-only
+    # targets at the merge base without treating their callers as head facts.
+    removed = []
+    for change in data["changes"]:
+        paired = {a["file"] for a in change["anchors"] if a["side"] == "new"}
+        old = [a for a in change["anchors"] if a["side"] == "old" and a["file"] not in paired]
+        if old:
+            removed.append(dict(id=change["id"], anchors=old))
+    if removed:
+        earlier, limits = analyze(repo, rev["merge_base"], removed, side="old", diff_files=data["files"])
+        calls.extend(earlier)
+        notes.extend("改动前 · " + note for note in limits)
     verify()
     data.update(impact=calls, impact_notes=notes)
 
@@ -83,24 +96,29 @@ def preview_callers(snap, repo):
     inventory({**snap, "original_title": snap["title"]})
     targets, skipped = [], []
     for file in snap["files"]:
-        if file.get("unavailable") or not file["additions"] or not file["path"].endswith((".go", *TS_JS_SUFFIXES)):
+        if file.get("unavailable") or not any(p.endswith((".go", *TS_JS_SUFFIXES))
+                                               for p in (file["path"], file["old_path"])):
             skipped.append(file["path"])
             continue
-        anchors = []
-        for row in file["rows"]:
-            if row["kind"] != "add":
+        blocks = {"old": [], "new": []}
+        for edited, rows in groupby(file["rows"], lambda r: r["kind"] in ("add", "del")):
+            if not edited:
                 continue
-            line = row["new"]
-            if anchors and anchors[-1]["end_line"] == line - 1:
-                anchors[-1]["end_line"] = line
-            else:
-                anchors.append(dict(file=file["path"], side="new", line=line, end_line=line))
-        if anchors:
-            targets.append(dict(id=file["path"], anchors=anchors))
+            block = list(rows)
+            side = "new" if any(r["new"] is not None for r in block) else "old"
+            lines = [r[side] for r in block if r[side] is not None]
+            blocks[side].append(dict(file=file["path"], side=side, line=lines[0], end_line=lines[-1]))
+        if not any(blocks.values()):
+            skipped.append(file["path"])
+        for anchors in blocks.values():
+            if anchors:
+                targets.append(dict(id=file["path"], anchors=anchors))
     data = {**snap, "changes": targets}
     add_callers(data, repo)
+    old_paths = {f["path"]: f["old_path"] for f in snap["files"]}
     for call in data["impact"]:
-        call["target_file"] = call.pop("change")
+        path = call.pop("change")
+        call["target_file"] = old_paths[path] if call["side"] == "old" else path
     return dict(snapshot_id=snap["snapshot_id"], calls=data["impact"], notes=data["impact_notes"], skipped=skipped)
 
 

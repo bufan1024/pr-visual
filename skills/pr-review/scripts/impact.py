@@ -188,46 +188,54 @@ def _package_paths(files, notes=None):
     return {name: [entry] for name, entry in packages.items() if entry}
 
 
-def _edits(file):
-    """Deletions occupy a gap between two surviving lines, not the next line."""
+def _edits(file, side="new"):
+    """Changes on the opposite side occupy a gap between two surviving lines."""
     if file.get("unavailable"):
         return None
-    added, gaps = set(), set()
+    edited, gaps = set(), set()
+    offset, kind = (3, "add") if side == "new" else (1, "del")
     for row in file["rows"]:
         if row["kind"] == "hunk":
             hunk = HUNK.match(row["text"])
-            previous = int(hunk[3]) if hunk[4] == "0" else int(hunk[3]) - 1
-        elif row["kind"] == "del":
+            first = int(hunk[offset])
+            previous = first if hunk[offset + 1] == "0" else first - 1
+        elif row[side] is None:
             gaps.add(previous)
         else:
-            previous = row["new"]
-            if row["kind"] == "add":
-                added.add(previous)
-    return sorted(added), sorted(gaps)
+            previous = row[side]
+            if row["kind"] == kind:
+                edited.add(previous)
+    return sorted(edited), sorted(gaps)
 
 
 def _caller_status(record, edits):
     start, end = record.pop("start"), record.pop("end")
     if edits is None or (ranges := edits.get(record["file"], ([], []))) is None:
         return "unknown"
-    added, gaps = ranges
-    i = bisect_left(added, record["line"])
-    if i < len(added) and added[i] == record["line"]:
+    edited, gaps = ranges
+    i = bisect_left(edited, record["line"])
+    if i < len(edited) and edited[i] == record["line"]:
         return "line"
-    i, j = bisect_left(added, start), bisect_left(gaps, start)
-    if (i < len(added) and added[i] <= end) or (j < len(gaps) and gaps[j] < end):
+    i, j = bisect_left(edited, start), bisect_left(gaps, start)
+    if (i < len(edited) and edited[i] <= end) or (j < len(gaps) and gaps[j] < end):
         return "function"
     return "unchanged"
 
 
-def analyze(repo: Path, revision: str, changes: list[dict], *,
+def analyze(repo: Path, revision: str, changes: list[dict], *, side: str = "new",
             include_untracked: bool = False, diff_files: list[dict] | None = None) -> tuple[list[dict], list[str]]:
-    """Return direct callers of functions intersecting new-side anchors and coverage notes."""
+    """Resolve callers and classify edits in a single revision's coordinates."""
+    if side not in ("old", "new") or (side == "old" and revision == "WORKTREE"):
+        raise ValueError("invalid impact revision side")
     repo = Path(repo).resolve()
     if revision != "WORKTREE" and not re.fullmatch(r"[0-9a-fA-F]{40}|[0-9a-fA-F]{64}", revision):
         raise ValueError("impact requires a full commit ID or WORKTREE")
     results, notes = [], []
-    edits = {f["path"]: _edits(f) for f in diff_files} if diff_files is not None else None
+    names = {f["path"]: f["old_path"] for f in diff_files or []} if side == "old" else {}
+    edits = None if diff_files is None else {
+        names.get(f["path"], f["path"]): _edits(f, side) for f in diff_files
+        if f.get("status") != ("added" if side == "old" else "deleted")
+    }
     analyzers = [
         ("Go", (".go",), _go, "需本机安装 Go 1.20+",
          "使用本仓 AST 与类型信息，未加载外部依赖或筛选构建标签。接口派发可能遗漏。"),
@@ -237,15 +245,12 @@ def analyze(repo: Path, revision: str, changes: list[dict], *,
     ]
     for language, suffixes, command, dependency, limits in analyzers:
         ranges = [
-            {"change": c["id"], "file": a["file"], "start": a["line"],
+            {"change": c["id"], "file": names.get(a["file"], a["file"]), "start": a["line"],
              "end": a.get("end_line", a["line"])}
             for c in changes for a in c["anchors"]
-            if a["side"] == "new" and a["file"].endswith(suffixes)
+            if a["side"] == side and names.get(a["file"], a["file"]).endswith(suffixes)
         ]
         if not ranges:
-            if any(a["side"] == "old" and a["file"].endswith(suffixes)
-                   for c in changes for a in c["anchors"]):
-                notes.append(f"{language} 仅有旧版锚点，未分析删除前的调用关系。")
             continue
         env = _environment(repo)
         paths = {r["file"] for r in ranges}
@@ -272,7 +277,7 @@ def analyze(repo: Path, revision: str, changes: list[dict], *,
                 notes.append(f"{language} 有 {analysis['invalid']} 个文件存在语法错误。")
             for record in analysis["calls"]:
                 status = _caller_status(record, edits)
-                results.append({**record, "language": language, "caller_status": status,
+                results.append({**record, "language": language, "side": side, "caller_status": status,
                                 "changed": status in ("line", "function")})
         except (OSError, subprocess.SubprocessError, ValueError):
             notes.append(f"{language} 读取版本或调用分析失败，{dependency}。结果不完整。")
