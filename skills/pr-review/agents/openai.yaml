@@ -1,0 +1,4 @@
+interface:
+  display_name: "PR Visual"
+  short_description: "Review code changes with interactive evidence maps"
+  default_prompt: "Use $pr-review to review the current changes and build a local visual report."
