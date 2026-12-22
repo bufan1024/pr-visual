@@ -49,6 +49,18 @@ Optionally supply up to 20 `acceptance` items at the top level of the analysis. 
 
 Use `met`, `partial`, `unmet` or `unknown`. Limit the criterion to 300 characters and the reason to 1,000. Link the relevant scenario IDs. Only `unknown` allows an empty list or exclusively unverified scenarios. Separate inferred intent from explicit requirements and point out what still needs checking.
 
+## Compare field handling
+
+Optionally include a `data_flow` array on a scenario. Each item references a change in this scenario and one or both sides with code anchors. Example for a duplicate delivery:
+
+```json
+[{"change":"dedup",
+  "before":{"field":"e.ID","source":"event","sink":"external","inferred":false},
+  "after":{"field":"e.ID","source":"event","via":["deduplicate"],"sink":"state","inferred":false}}]
+```
+
+Only use symbolic field identifiers, optionally dot-separated, up to 64 characters. Each name must occur in the first anchor on its side of the referenced change. Never include real values, credentials, addresses or payloads. Allowed sources are `parameter`, `request`, `event`, `storage`, `state`, `response`, `cache`. Optional ordered `via` steps are `validate`, `normalize`, `convert`, `mask`, `encode`, `deduplicate`. Allowed sinks are `storage`, `state`, `external`, `response`, `discard`, `cache`. Paths default to inferred. Set `inferred` to false only when code on this side directly establishes the route. Code inspection is not runtime observation.
+
 ## Record verification
 
 Use `verification: "static"` for source reasoning and `"unverified"` for incomplete evidence. Leave out `check_id` in both cases. Keep the human-readable `coverage.tests` summary.

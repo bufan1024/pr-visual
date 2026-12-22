@@ -40,6 +40,12 @@ class ViewerTest(unittest.TestCase):
                 for case, expected in [("first", []), ("repeat", []), ("retry", ["early-claim"])]:
                     browser("select", 'select[aria-label="切换场景"]', case)
                     self.assertEqual(int(browser("get", "count", ".risk-node")), len(expected))
+                    self.assertEqual(int(browser("get", "count", ".data-flow")), int(case == "repeat"))
+                    if case == "repeat":
+                        self.assertIn("事件 → 去重 → 进程内状态", browser("get", "text", ".data-flow"))
+                        click(".data-path:last-child button")
+                        self.assertIn("LoadOrStore", browser("get", "text", ".line.add.highlight"))
+                        click(".wide .pad button.link")
                     self.assertNotIn("false", browser("get", "text", ".node-detail"))
                     click(".node-detail .primary")
                     preview = browser("get", "value", "dialog textarea[readonly]")

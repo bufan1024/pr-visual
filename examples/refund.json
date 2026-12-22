@@ -286,6 +286,13 @@
       "id": "repeat",
       "title": "重复投递",
       "input": "同一进程，事件已成功",
+      "data_flow": [
+        {
+          "change": "dedup",
+          "before": {"field":"e.ID","source":"event","sink":"external","inferred":false},
+          "after": {"field":"e.ID","source":"event","via":["deduplicate"],"sink":"state","inferred":false}
+        }
+      ],
       "before": "再次请求回收",
       "after": "命中标记，不再执行",
       "verification": "static",

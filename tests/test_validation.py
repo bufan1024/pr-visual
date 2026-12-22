@@ -46,6 +46,27 @@ class ReviewTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             validate(self.data)
 
+    def test_data_flow_requires_field_metadata_and_anchors(self):
+        flow = self.data["scenarios"][1]["data_flow"][0]
+        self.build()
+        step = flow["after"]
+        for invalid in [dict(value="raw"), dict(field="user@example.org"), dict(field="e.ID=abc"),
+                        dict(field="unrelatedValue"), dict(source="other"), dict(via=["custom"]), dict(sink="unknown"), dict(inferred=1)]:
+            flow["after"] = {**step, **invalid}
+            with self.subTest(invalid=invalid), self.assertRaises(ValueError):
+                self.build()
+        flow["after"] = step
+        flow["change"] = "outside"
+        with self.assertRaisesRegex(ValueError, "data flow change"):
+            self.build()
+        flow["change"] = "dedup"
+        self.data["scenarios"][-1].pop("timeline")
+        self.data["changes"][0]["anchors"] = [self.issue["anchor"]]
+        with self.assertRaisesRegex(ValueError, "data flow needs a change anchor on the same side"):
+            self.build()
+        del flow["before"]
+        self.build()
+
     def test_stale_analysis(self):
         with self.assertRaises(ValueError):
             assemble(self.data, dict(snapshot_id="old"))
@@ -152,8 +173,9 @@ class ReviewTest(unittest.TestCase):
         self.data["coverage"]["checks"] = [dict(id="log", test="TestRetry", result="Recorded first mark",
                                                revision=self.data["revision"]["head"])]
         self.build()
+        self.data["scenarios"][1].pop("data_flow")
         self.data["changes"][0]["anchors"] = [self.issue["anchor"]]
-        with self.assertRaisesRegex(ValueError, "same side"):
+        with self.assertRaisesRegex(ValueError, "timeline change needs a scenario anchor on the same side"):
             self.build()
         scene["timeline"] = dict(before=[], after=[])
         with self.assertRaisesRegex(ValueError, "empty timeline"):

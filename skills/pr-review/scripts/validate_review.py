@@ -118,6 +118,34 @@ def inventory(data):
     return files, positions
 
 
+def validate_data_flow(scenario, changes, files):
+    sources = {"parameter", "request", "event", "storage", "state", "response", "cache"}
+    transforms = {"validate", "normalize", "convert", "mask", "encode", "deduplicate"}
+    sinks = {"storage", "state", "external", "response", "discard", "cache"}
+    for flow in array(scenario.get("data_flow", [])):
+        fields(flow, "change")
+        check({"change"} < flow.keys() <= {"change", "before", "after"} and
+              flow["change"] in scenario["changes"], "invalid data flow change")
+        for key, side in (("before", "old"), ("after", "new")):
+            if key not in flow:
+                continue
+            step = flow[key]
+            fields(step, "field", "source", "sink")
+            check(step.keys() <= {"field", "source", "via", "sink", "inferred"}
+                  and len(step["field"]) <= 64 and all(n.isidentifier() for n in step["field"].split(".")),
+                  "data flow requires field names only")
+            check(step["source"] in sources and step["sink"] in sinks
+                  and all(text(op) in transforms for op in array(step.get("via", [])))
+                  and isinstance(step.get("inferred", True), bool), "invalid data flow operation")
+            anchors = changes[flow["change"]]["anchors"]
+            anchor = next((a for a in anchors if a["side"] == side), None)
+            check(anchor, "data flow needs a change anchor on the same side")
+            symbol = re.compile(r"""(?<![\w'"`])""" + re.escape(step["field"]) + r"""(?![\w'"`])""")
+            check(any(row[side] and anchor["line"] <= row[side] <= anchor.get("end_line", anchor["line"])
+                      and symbol.search(row["text"]) for row in files[anchor["file"]]["rows"]),
+                  "data flow field missing from the linked code")
+
+
 def validate(data, *, building=False):
     check(data["version"] == 2, "expected PR Visual v2")
     fields(data, "title", "summary", "snapshot_id")
@@ -213,6 +241,7 @@ def validate(data, *, building=False):
         fields(item, "input", "before", "after")
         verification(item)
         check(all(c in changes for c in array(item["changes"])), "unknown scenario change")
+        validate_data_flow(item, changes, files)
         for key in array(item["findings"]):
             check(key in findings and findings[key]["change"] in item["changes"],
                   "scenario links an unrelated finding")
