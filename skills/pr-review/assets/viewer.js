@@ -461,8 +461,8 @@
             version !== "before" && box("", span("eyebrow", "改动后"), el("p", "", c.after)),
             box("row", list(c.anchors).map(evidence))) :
             box("secondary", "该节点仅提供流程上下文。"),
-          linked(n) && list(data.impact).some(a => a.change === n.change) &&
-            button("查看调用方 →", () => showImpact(n.change), "link"),
+          ...(c && list(data.impact).some(a => a.change === n.change) ?
+            [button("查看调用方 →", () => showImpact(n.change), "link")] : []),
           ...relatedRows);
       }
       const initial = visible.includes(currentNode) && marked(currentNode) ? currentNode :
@@ -484,8 +484,9 @@
         const color = key => getComputedStyle(root).getPropertyValue("--" + key).trim();
         const elements = visible.map(n => {
           const severity = defects(n)[0]?.severity;
-          const risk = severity ? " · " + severity : "";
-          return {data:{id:ids.get(n.id), nodeId:n.id, title:n.label + risk},
+          const risk = severity ? "\n" + severity : "";
+          const title = [...n.label].length > 14 ? [...n.label].slice(0, 13).join("") + "…" : n.label;
+          return {data:{id:ids.get(n.id), nodeId:n.id, title:title + risk},
             classes:[n.status, marked(n) ? "" : "muted"].join(" ")};
         });
         const traversed = (order,e) => order.some((id,i) => id === e.from && order[i+1] === e.to);
@@ -495,11 +496,11 @@
             classes:[e.status,e.inferred ? "inferred" : "",route.size ? active ? "route" : "muted" : ""].join(" ")});
         }
         const theme = [
-          ["node",{shape:"round-rectangle",width:165,height:62,label:"data(title)",color:color("ink"),
-            "font-size":14,"font-weight":600,"text-wrap":"wrap","text-max-width":148,
+          ["node",{shape:"round-rectangle",width:124,height:56,label:"data(title)",color:color("ink"),
+            "font-size":15,"font-weight":600,"text-wrap":"wrap","text-max-width":115, "text-overflow-wrap":"anywhere",
             "text-valign":"center","text-halign":"center","background-color":color("card"),
             "border-color":color("edge"),"border-width":2,"overlay-opacity":0}],
-          ["edge",{label:"data(title)",width:1.7,"font-size":12,color:color("dim"),
+          ["edge",{label:"data(title)",width:1.9,"font-size":14,color:color("dim"),
             "curve-style":"bezier","target-arrow-shape":"triangle","line-color":color("dim"),
             "target-arrow-color":color("dim"),"text-background-color":color("paper"),
             "text-background-opacity":1,"text-background-padding":"3px","text-wrap":"wrap",
@@ -515,12 +516,51 @@
         cy = window.cytoscape({container:canvas, elements, boxSelectionEnabled:false,
           layout:{name:"preset"}, minZoom:.05, maxZoom:2.6, userZoomingEnabled:!compact,
           style:theme.map(([selector,style]) => ({selector,style}))});
-        const fit = () => { cy.resize(); cy.fit(undefined, 28); if (cy.zoom()>1.15) {cy.zoom(1.15); cy.center();} };
+        const fit = () => {
+          cy.resize();
+          cy.fit(undefined, 20);
+          if (cy.zoom() > 1.15) { cy.zoom(1.15); cy.center(); }
+        };
+        function arrange(rankdir) {
+          const g = new window.dagre.graphlib.Graph({multigraph:true});
+          g.setGraph({rankdir, ranksep:rankdir === "LR" ? 78 : 45, nodesep:48, edgesep:54});
+          cy.nodes().forEach(n => g.setNode(n.id(), {width:n.outerWidth(), height:n.outerHeight()}));
+          cy.edges().forEach(e => {
+            if (!e.isLoop()) g.setEdge(e.source().id(), e.target().id(), {}, e.id());
+          });
+          window.dagre.layout(g);
+          const {width, height} = g.graph();
+          return {g, scale:Math.min((cy.width()-40)/width, (cy.height()-40)/height)};
+        }
+        // Dagre supplies bend points in diagram coordinates. Cytoscape expects
+        // offsets along and perpendicular to the line between node centers.
+        function routeEdge(g, edge) {
+          const a = g.node(edge.v), b = g.node(edge.w);
+          const dx = b.x - a.x, dy = b.y - a.y, length = Math.hypot(dx, dy);
+          if (!length) return;
+          const points = g.edge(edge).points.slice(1, -1);
+          const distances = points.map(p => ((p.y-a.y)*dx - (p.x-a.x)*dy)/length);
+          const weights = points.map(p => ((p.x-a.x)*dx + (p.y-a.y)*dy)/(length*length));
+          if (points.length) cy.getElementById(edge.name).style({
+            "curve-style":"segments", "edge-distances":"node-position",
+            "segment-weights":weights, "segment-distances":distances
+          });
+        }
         const layout = () => {
-          cy.layout({name:window.dagre && window.cytoscapeDagre ? "dagre" : "breadthfirst",
-            rankDir:canvas.clientWidth > 620 && visible.length <= 5 ? "LR":"TB",
-            ranker:"network-simplex",acyclicer:"greedy",nodeSep:36,rankSep:110,edgeSep:52,
-            nodeDimensionsIncludeLabels:true, animate:false,fit:false}).run();
+          cy.resize();
+          if (!window.dagre || visible.length > 150) {
+            cy.layout({name:"breadthfirst", directed:true, animate:false, fit:false}).run();
+          } else {
+            const across = arrange("LR"), down = arrange("TB");
+            const {g} = across.scale >= down.scale ? across : down;
+            cy.batch(() => {
+              cy.nodes().positions(node => {
+                const {x,y} = g.node(node.id());
+                return {x,y};
+              });
+              g.edges().forEach(e => routeEdge(g, e));
+            });
+          }
           fit();
         };
         cy.on("tap","node",event => choose(event.target.data("nodeId"), false));
@@ -530,7 +570,13 @@
           button("+", () => zoom(1.25), "btn", "放大"),button("适配",fit),button("重排",layout)));
         layout();
         choose(initial.id, false);
-        const observer = new ResizeObserver(fit);
+        let width = canvas.clientWidth;
+        const observer = new ResizeObserver(() => {
+          if (Math.abs(canvas.clientWidth - width) > 40) {
+            width = canvas.clientWidth;
+            layout();
+          } else fit();
+        });
         observer.observe(canvas);
         cleanup = () => { observer.disconnect(); cy.destroy(); };
       };

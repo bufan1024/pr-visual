@@ -22,8 +22,7 @@ def shell(data=None):
     # Inline upstream libraries and their license texts. There is no CDN dependency.
     scripts = []
     for name, file in (("cytoscape", "cytoscape-3.33.4.min.js"),
-                       ("dagre", "dagre-0.8.5.min.js"),
-                       ("cytoscape-dagre", "cytoscape-dagre-2.5.0.js")):
+                       ("dagre", "dagre-0.8.5.min.js")):
         vendor = ASSETS / "vendor"
         license_text = (vendor / f"LICENSE-{name}.txt").read_text(encoding="utf-8")
         source = (vendor / file).read_text(encoding="utf-8").replace("</", "<\\/")
