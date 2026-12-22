@@ -421,7 +421,7 @@
       if (!shownScenarios().includes(item)) group = null;
       currentNode = null;
       selectedScenario = item;
-      version = "compare";
+      if (version !== "parallel") version = "compare";
       share({ scenario:item });
       go("scenarios");
     }
@@ -477,7 +477,7 @@
     const edges = list(data.graph?.edges);
     const graphNames = new Map([["added","+ 新增"],["modified","~ 修改"],
       ["removed","− 删除"],["unchanged","关联"]]);
-    let version = "compare", currentNode;
+    let version = "compare", currentNode, selectedStep;
     function graphView() {
       if (!nodes.length) return empty("本次审查没有提供流程图。");
       return graphPanel(shownScenarios().includes(selectedScenario) ? selectedScenario : null, false);
@@ -486,9 +486,35 @@
       return node.change ? findings.filter(f => f.change === node.change &&
         !["dismissed","existing"].includes(f.origin) && (!scenario || scenario.findings.includes(f.id))) : [];
     }
+    // Align by the longest common sequence of node IDs. Indices preserve repeated
+    // visits on a retry. Bound the table for very long paths from imported reports.
+    function alignSteps(left, right) {
+      const n = left.length, m = right.length, width = m + 1;
+      const scores = n * m <= 250000 ? new Uint32Array((n + 1) * width) : null;
+      if (scores) {
+        for (let i = n - 1; i >= 0; i--) {
+          for (let j = m - 1; j >= 0; j--) {
+            const k = i * width + j;
+            scores[k] = left[i] === right[j] ? 1 + scores[k + width + 1] :
+              Math.max(scores[k + width], scores[k + 1]);
+          }
+        }
+      }
+      const rows = [];
+      for (let i = 0, j = 0; i < n || j < m;) {
+        const k = i * width + j;
+        if (j === m) rows.push([i++, -1]);
+        else if (i === n) rows.push([-1, j++]);
+        else if (!scores || left[i] === right[j] || scores[k] === scores[k + width + 1]) rows.push([i++, j++]);
+        else if (scores[k] === scores[k + width]) rows.push([i++, -1]);
+        else rows.push([-1, j++]);
+      }
+      return { rows, byIndex:!scores };
+    }
     function graphPanel(s, compact) {
-      const modes = [["before","改动前"], ["after","改动后"], ["compare","差异对比"]];
-      const show = item => version === "compare" || item.status !== (version === "before" ? "added" : "removed");
+      const parallel = version === "parallel";
+      const modes = [["before","改动前"], ["after","改动后"], ["compare","差异对比"], ["parallel","并排对比"]];
+      const show = item => parallel || version === "compare" || item.status !== (version === "before" ? "added" : "removed");
       const visible = nodes.filter(show);
       const before = version !== "after" ? list(s?.before_path) : [];
       const after = version !== "before" ? list(s?.after_path) : [];
@@ -498,19 +524,21 @@
       const subEdges = edges.filter(e => show(e) && ids.has(e.from) && ids.has(e.to));
       let ambiguous = false;
       function pathEdges(order, choices, excluded) {
-        const used = new Set();
+        const used = [];
         for (let i = 1; i < order.length; i++) {
           const key = choices?.[i - 1];
           const matches = subEdges.filter(e => e.from === order[i-1] && e.to === order[i] &&
             e.status !== excluded && (key == null || e.id === key));
-          if (matches.length === 1) used.add(matches[0]);
+          if (matches.length === 1) used[i] = matches[0];
           else ambiguous = true;
         }
         return used;
       }
-      const oldEdges = pathEdges(before, s?.before_edges, "added");
-      const newEdges = pathEdges(after, s?.after_edges, "removed");
-      const nodeName = id => nodes.find(n => n.id === id)?.label || id;
+      const oldLinks = pathEdges(before, s?.before_edges, "added");
+      const newLinks = pathEdges(after, s?.after_edges, "removed");
+      const oldEdges = new Set(oldLinks), newEdges = new Set(newLinks);
+      const byId = new Map(visible.map(n => [n.id, n]));
+      const nodeName = id => byId.get(id)?.label || id;
       const marked = n => (!route.size || route.has(n.id)) &&
         (!filter || changes.some(c => c.module === group.id && c.id === n.change));
       const linked = n => n?.change && changes.find(c => c.id === n.change);
@@ -526,13 +554,20 @@
       const strip = box("row key", [...graphNames].map(([key,name]) => span("kind " + key, name)),
         span("secondary", "虚线为推断关系"));
       const toolbar = box("row pad",
-        box("modes", modes.map(([id,name]) => choice(name, version === id,
-          () => { version = id; draw(); }, "mode"))),
+        box("modes", modes.map(([id,name]) => choice(name, version === id, () => {
+          if (id === "parallel" && !s) {
+            const batch = shownScenarios();
+            selectedScenario = batch.find(item => item.before_path?.length && item.after_path?.length) || batch[0];
+          }
+          version = id;
+          draw();
+        }, "mode"))),
         span("spacer"),
         compact ? button("展开流程 ↗", () => { selectedScenario = s; go("graph"); }) :
           select("高亮场景", [["","全部路径"], ...shownScenarios().map(item => [item.id,item.title])],
             s?.id || "", id => {
               selectedScenario = scenarios.find(item => item.id === id);
+              if (parallel && !selectedScenario) version = "compare";
               share({ scenario:selectedScenario });
               currentNode = null;
               draw();
@@ -542,8 +577,8 @@
           e.label && " · " + e.label, e.inferred && "（推断）")));
       if (!visible.length) return box("panel", toolbar, empty("此版本没有流程节点。"));
       let cy;
-      function choose(id, center = true, user = true) {
-        const n = visible.find(n => n.id === id);
+      function choose(id, center = true, user = true, mode = version) {
+        const n = byId.get(id);
         if (!n) return;
         currentNode = n;
         picker.value = id;
@@ -554,7 +589,7 @@
           if (center) cy.center(element);
         }
         const c = linked(n);
-        const scope = { node:n, mode:version, change:c, scenario:onPath(n) ? s : undefined };
+        const scope = { node:n, mode, change:c, scenario:onPath(n) ? s : undefined };
         if (user) share(scope);
         const related = defects(n);
         const relatedRows = related.map(f => button([badge(f), " ", f.title], () => openRisk(f), "risk-node"));
@@ -564,15 +599,60 @@
           ...(s && !onPath(n) ? [box("secondary", "不在当前场景路径中，追问仅针对该节点。")] : []),
           c ? box("prose",
             el("strong", "", c.title),
-            version !== "after" && box("", span("eyebrow", "改动前"), el("p", "", c.before)),
-            version !== "before" && box("", span("eyebrow", "改动后"), el("p", "", c.after)),
-            box("row", list(c.anchors).filter(a => version === "compare" ||
-              a.side === (version === "before" ? "old" : "new")).map(evidence)),
-            sourceRefs(c, version)) :
+            mode !== "after" && box("", span("eyebrow", "改动前"), el("p", "", c.before)),
+            mode !== "before" && box("", span("eyebrow", "改动后"), el("p", "", c.after)),
+            box("row", list(c.anchors).filter(a => mode === "compare" ||
+              a.side === (mode === "before" ? "old" : "new")).map(evidence)),
+            sourceRefs(c, mode)) :
             box("secondary", "该节点仅提供流程上下文。"),
           ...(c && list(data.impact).some(a => a.change === n.change) ?
             [button("查看调用方 →", () => showImpact(n.change), "link")] : []),
           ...relatedRows);
+      }
+      if (parallel) {
+        if (!before.length && !after.length) return box("panel graph", toolbar,
+          empty("没有可对齐的场景路径。请选择其他场景或切换到差异对比。"));
+        const { rows, byIndex } = alignSteps(before, after);
+        const both = before.length && after.length;
+        // A modified node can still be visited by both paths in the same order.
+        const pivot = both && !ambiguous ? rows.findIndex(([i,j]) => before[i] !== after[j] ||
+          oldLinks[i] !== newLinks[j]) : -1;
+        const [oldIndex,newIndex] = rows[Math.max(0,pivot)];
+        const focus = selectedStep?.scenario === s ? selectedStep : newIndex >= 0 ?
+          { mode:"after", index:newIndex } : { mode:"before", index:oldIndex };
+        const caption = span("eyebrow");
+        let active;
+        function cell(mode, index, path, links) {
+          if (index < 0) return el("td", "gap", "—");
+          const id = path[index], edge = links[index];
+          const direction = mode === "before" ? "改前" : "改后";
+          const step = choice([span("mono", index + 1), el("strong", "", nodeName(id)),
+            edge?.label && span("secondary", edge.label, edge.inferred && "（推断）")], false,
+            () => pick(true), "step");
+          const position = direction + "第 " + (index + 1) + " 步";
+          step.setAttribute("aria-label", position + " · " + nodeName(id) + (edge?.label ? " · " + edge.label : ""));
+          function pick(user) {
+            active?.setAttribute("aria-pressed", "false");
+            active = step;
+            active.setAttribute("aria-pressed", "true");
+            caption.textContent = position;
+            selectedStep = { scenario:s, mode, index };
+            choose(id, false, user, mode);
+          }
+          if (focus.mode === mode && focus.index === index) pick(false);
+          return el("td", "", step);
+        }
+        const table = el("table", "parallel",
+          el("thead", "", el("tr", "", el("th", "", before.length ? "改动前" : "改动前 · 未提供路径"),
+            el("th", "", after.length ? "改动后" : "改动后 · 未提供路径"))),
+          el("tbody", "", rows.map(([i,j], k) => el("tr", k === pivot ? "pivot" : "",
+            cell("before", i, before, oldLinks), cell("after", j, after, newLinks)))));
+        return box("panel graph", toolbar,
+          box("row key", !both ? "缺少一侧路径，无法判断分歧。" : ambiguous ?
+            "分支不明确，无法判断首处分歧。" : pivot >= 0 ?
+            span("kind modified", "首处分歧 · 第 " + (pivot + 1) + " 行") : "两版步骤与路径一致",
+            span("secondary", byIndex ? "路径较长，按序号排列。" : "选择步骤核对该版本的证据。")),
+          box("graph-grid", box("paired-scroll", table), box("node-panel", caption, detail)));
       }
       const initial = visible.includes(currentNode) && marked(currentNode) ? currentNode :
         visible.find(n => marked(n) && defects(n).length) ||
