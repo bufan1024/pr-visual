@@ -423,6 +423,10 @@
       if (!nodes.length) return empty("本次审查没有提供流程图。");
       return graphPanel(shownScenarios().includes(selectedScenario) ? selectedScenario : null, false);
     }
+    function nodeFindings(node, scenario) {
+      return node.change ? findings.filter(f => f.change === node.change &&
+        !["dismissed","existing"].includes(f.origin) && (!scenario || scenario.findings.includes(f.id))) : [];
+    }
     function graphPanel(s, compact) {
       const modes = [["before","改动前"], ["after","改动后"], ["compare","差异对比"]];
       const show = item => version === "compare" || item.status !== (version === "before" ? "added" : "removed");
@@ -451,8 +455,9 @@
       const marked = n => (!route.size || route.has(n.id)) &&
         (!filter || changes.some(c => c.module === group.id && c.id === n.change));
       const linked = n => n?.change && changes.find(c => c.id === n.change);
-      const defects = n => n?.change ?
-        findings.filter(f => f.change === n.change && !["dismissed","existing"].includes(f.origin)) : [];
+      const onPath = n => route.has(n.id) || (!s?.before_path?.length && !s?.after_path?.length &&
+        n.change && s?.changes?.includes(n.change));
+      const defects = n => !s || onPath(n) ? nodeFindings(n, s) : [];
       const picker = select("选择流程节点", visible.map(n => [n.id, n.label]), "", id => choose(id));
       const detail = box("node-detail");
       const canvas = box("canvas");
@@ -490,20 +495,20 @@
           if (center) cy.center(element);
         }
         const c = linked(n);
-        const onPath = route.has(id) || (!s?.before_path?.length && !s?.after_path?.length &&
-          c && s?.changes?.includes(c.id));
-        const scope = { node:n, mode:version, change:c, scenario:onPath ? s : undefined };
+        const scope = { node:n, mode:version, change:c, scenario:onPath(n) ? s : undefined };
         if (user) share(scope);
         const related = defects(n);
         const relatedRows = related.map(f => button([badge(f), " ", f.title], () => openRisk(f), "risk-node"));
         detail.replaceChildren(
           box("row", span("kind " + n.status, graphNames.get(n.status)), span("spacer"), agentControls(scope)),
           box("", el("strong", "", n.label)),
+          ...(s && !onPath(n) ? [box("secondary", "不在当前场景路径中，追问仅针对该节点。")] : []),
           c ? box("prose",
             el("strong", "", c.title),
             version !== "after" && box("", span("eyebrow", "改动前"), el("p", "", c.before)),
             version !== "before" && box("", span("eyebrow", "改动后"), el("p", "", c.after)),
-            box("row", list(c.anchors).map(evidence))) :
+            box("row", list(c.anchors).filter(a => version === "compare" ||
+              a.side === (version === "before" ? "old" : "new")).map(evidence))) :
             box("secondary", "该节点仅提供流程上下文。"),
           ...(c && list(data.impact).some(a => a.change === n.change) ?
             [button("查看调用方 →", () => showImpact(n.change), "link")] : []),
@@ -906,6 +911,8 @@
         const target = { repo:revision.repo, snapshot:data.snapshot_id, ...ref };
         if (scope.node) {
           const { node, change } = scope;
+          const related = nodeFindings(node, scope.scenario);
+          if (related.length) target.relatedFindingIds = related.slice(0, 5).map(f => f.id);
           const anchors = ["old", "new"].map(side => list(change?.anchors).find(a => a.side === side))
             .filter(a => a && a.file.length <= 512).map(({ file, side, line }) => ({ file, side, line }));
           target.node = { label:node.label.slice(0, 120), status:node.status,

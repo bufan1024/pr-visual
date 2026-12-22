@@ -41,6 +41,20 @@ const graphReport = {
 const node = { head, snapshot: 'unique', nodeId: 'send', mode: 'compare', scenarioId: 'timeout' };
 const readRef = text => JSON.parse(text.split('\n').at(-1));
 
+test('a node follow-up includes only risks on the selected scenario', () => {
+  const review = {
+    ...graphReport,
+    findings: [{ id: 'failure', severity: 'P1', origin: 'introduced', change: 'retry' }],
+    scenarios: graphReport.scenarios.map(s => ({ ...s, findings: s.id === 'timeout' ? ['failure'] : [] })),
+  };
+  const bridge = createBridge(host().app, 'example', review);
+  const ids = scenarioId => readRef(bridge.preview('ask',
+    { ...node, scenarioId, relatedFindingIds: ['untrusted'] }, '核对路径')).relatedFindingIds;
+  assert.equal(ids('success'), undefined);
+  assert.deepEqual(ids('timeout'), ['failure']);
+  assert.deepEqual(ids(undefined), ['failure']);
+});
+
 test('nodes sharing a change have independent selection, preview and confirmed evidence', async () => {
   const { app, messages, context } = host();
   const bridge = createBridge(app, 'example', graphReport);
@@ -185,11 +199,15 @@ test('direct asks select one route and never resend after rejection or an uncert
   const { app, messages } = host({ message: { text: {} }, experimental: { 'openai/message': {} } });
   const legacy = [];
   const openai = { sendFollowUpMessage: async input => { legacy.push(input); } };
-  const review = { ...graphReport, findings: [
-    { id: 'related', change: 'retry', origin: 'uncertain' },
-    { id: 'ignored', change: 'retry', origin: 'dismissed' },
-    { id: 'other', change: 'another', origin: 'introduced' },
-  ] };
+  const review = {
+    ...graphReport,
+    scenarios: [{ ...graphReport.scenarios[0], findings: ['related', 'ignored'] }],
+    findings: [
+      { id: 'related', change: 'retry', origin: 'uncertain', severity: 'P2' },
+      { id: 'ignored', change: 'retry', origin: 'dismissed' },
+      { id: 'other', change: 'another', origin: 'introduced' },
+    ],
+  };
   const bridge = createBridge(app, 'example', review, openai);
   const question = '第一次失败之后发生了什么？';
   assert.equal(await bridge.request('ask', node, question), 'accepted');
