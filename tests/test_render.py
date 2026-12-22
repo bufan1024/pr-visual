@@ -17,6 +17,26 @@ CLI = [sys.executable, "-I", str(ROOT / "skills/pr-review/scripts/review.py")]
 
 
 class RenderTest(unittest.TestCase):
+    def test_registered_html_uses_only_a_valid_report_id(self):
+        data = fixture()
+        self.assertIn(', "refund-1")</script>', shell(data, report_id="refund-1"))
+        with self.assertRaisesRegex(ValueError, "invalid report ID"):
+            shell(data, report_id="</script>")
+
+    def test_inline_render_only_resizes_the_viewer(self):
+        data = fixture()
+        data["summary"] = "Keep height:100vh in report data"
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "inline.html"
+            subprocess.check_output(CLI + ["render", "--input", "-", "--output", path,
+                                           "--inline", "--report-id", "refund-1"],
+                                    input=json.dumps(data).encode())
+            html = path.read_text(encoding="utf-8")
+            self.assertIn('<html lang="zh-CN" class="mcp-inline">', html)
+            self.assertNotRegex(html.split("</style>", 1)[0], r"\d+vh\b")
+            self.assertIn(data["summary"], html)
+            self.assertIn(', "refund-1")</script>', html)
+
     def test_large_reports_compact_before_falling_back_to_html(self):
         data = fixture()
         limit = len(json.dumps(data, ensure_ascii=False, separators=(",", ":")).encode()) + 1
