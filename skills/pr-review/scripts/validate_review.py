@@ -4,6 +4,7 @@ from __future__ import annotations
 import re
 from pathlib import PurePosixPath
 
+from incremental import validate_delta
 from collect_diff import parse_rows, snapshot
 
 VERIFICATION = {"static", "reproduced", "ci", "unverified"}
@@ -161,6 +162,7 @@ def validate(data):
               "invalid caller classification")
     for note in array(data.get("impact_notes", [])):
         text(note)
+    validate_delta(data)
     validate_graph(data.get("graph", {}), changes, scenarios)
     return data
 

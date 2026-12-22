@@ -88,6 +88,7 @@ def main():
     build.add_argument("--analysis", required=True)
     build.add_argument("--output", type=Path, required=True, help="New .json report path. HTML goes alongside it.")
     build.add_argument("--impact-repo", type=Path, help="Analyze direct callers in this local repository root")
+    build.add_argument("--previous", type=Path, help="Compare to a previous validated report from the same source")
     opts = cli.parse_args()
     os.umask(0o077)
     try:
@@ -99,6 +100,10 @@ def main():
             data = assemble(read(opts.snapshot), read(opts.analysis))
             if opts.impact_repo:
                 add_callers(data, opts.impact_repo)
+            if opts.previous:
+                from incremental import compare
+                data["incremental"] = compare(validate(read(opts.previous)), data)
+                validate(data)
             html = shell(data)
             save(opts.output, json.dumps(data, ensure_ascii=False, indent=2, allow_nan=False) + "\n")
             save(opts.output.with_suffix(".html"), html)

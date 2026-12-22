@@ -79,6 +79,7 @@
       ["impact", ["影响范围", impactView]],
       ["notes", ["本地笔记", notesView]]
     ]);
+    if (data.incremental) tabs.set("updates", ["增量复核", updatesView]);
     let tab = "overview";
     let group;
     let cleanup;
@@ -128,7 +129,7 @@
       const nav = el("nav", "row", [...tabs].map(([id, [name]]) =>
         choice(name, tab === id, () => go(id), "tab")));
       nav.setAttribute("aria-label", "审查视图");
-      const filter = modules.length ? select("业务模块",
+      const filter = modules.length && tab !== "updates" ? select("业务模块",
         [["", "全部模块"], ...modules.map(m => [m.id, m.title])], group?.id || "", changeModule) : null;
       root.replaceChildren(bar, box("page", title, box("nav", nav, filter), frame));
       frame.append(tabs.get(tab)[1]());
@@ -157,6 +158,7 @@
       const batch = shownFiles();
       const checked = batch.filter(f => reviewed.has(f.path) && !skipped.has(f.path)).length;
       const count = origin => active().filter(f => f.origin === origin).length;
+      const priority = active().filter(f => f.origin !== "existing");
       const fresh = count("introduced");
       const pending = count("uncertain");
       const past = count("existing");
@@ -174,16 +176,18 @@
           el("p", "", group ? group.summary : data.summary || "未提供摘要")), stats),
         box("coverage", span("eyebrow", "验证"), coverage.tests || "未提供测试结果",
           checked < batch.length && span("amber", "未覆盖 " + (batch.length - checked) + " 个文件")),
+        data.incremental && button("对比上次审查 · " + list(data.incremental.added).length +
+          " 条新报告的问题 →", () => go("updates"), "link"),
         coverage.peer && box("coverage", span("eyebrow", "独立复核"),
           span("kind", {completed:"已完成",partial:"部分完成",unavailable:"未执行"}[coverage.peer.status]),
           coverage.peer.summary),
         nodes.length > 0 && graphPanel(null, true),
         list(data.impact).length > 0 && button("查看调用分析 →", () => showImpact(""), "link"),
         changeSummary(),
-        active().length > 0 && box("panel", heading("优先关注", active().length),
-          active().slice(0, 3).map(f => riskLink(f)),
-          active().length > 3 && button("查看全部问题 →", () => go("findings"), "module link")),
-        box("columns", modules.length && moduleList(),
+        priority.length > 0 && box("panel", heading("优先关注", priority.length),
+          priority.slice(0, 3).map(f => riskLink(f)),
+          priority.length > 3 && button("查看全部问题 →", () => { origin = severity = ""; go("findings"); }, "module link")),
+        box("columns", modules.length > 0 && moduleList(),
           box("panel wide", heading("文件清单", batch.length),
             batch.length ? batch.map(fileRow) : empty("没有匹配的文件"))));
     }
@@ -203,7 +207,8 @@
     function openRisk(f) {
       if (!risks().includes(f)) group = null;
       selectedRisk = f;
-      origin = severity = "";
+      severity = "";
+      origin = ["existing","dismissed"].includes(f.origin) ? f.origin : "";
       go("findings");
     }
     function riskLink(f) {
@@ -250,11 +255,12 @@
     function sourceLink(file, a) {
       const repo = revision.repo;
       const old = a?.side === "old" || file.status === "deleted";
+      if (revision.worktree && !old) return null;
       const ref = old ? revision.merge_base || revision.base : revision.head;
       const path = (old && file.old_path) || file.path;
       if (!/^[\w.-]+\/[\w.-]+$/.test(repo || "") || !/^[0-9a-f]{40,64}$/i.test(ref || "")) return null;
       const url = "https://github.com/" + repo + "/blob/" + ref + "/" +
-        path.split("/").map(encodeURIComponent).join("/") + (a ? "#L" + a.line : "");
+        path.split("/").map(encodeURIComponent).join("/") + (a?.line ? "#L" + a.line : "");
       return external(url, old ? "改前源码" : "改后源码");
     }
     function diffView() {
@@ -268,7 +274,7 @@
       const tools = box("row pad", el("strong", "path", file.path), counts([file]),
         span("spacer"), select("代码视图", [["all","统一 Diff"], ["old","仅改前"], ["new","仅改后"]],
           fileMode, value => { fileMode = value; draw(); }),
-        sourceLink(file, focus || (fileMode === "old" ? { side: "old" } : null)));
+        sourceLink(file, fileMode === "all" || fileMode === focus?.side ? focus : {side:fileMode}));
       const body = diffRows(file, focus);
       return box("columns", menu, box("panel wide", tools, noteEditor(file.path, false),
         skipped.has(file.path) && box("notice", skipped.get(file.path)),
@@ -672,6 +678,24 @@
         box("panel pad prose", el("strong", "", "分析边界"),
           list(data.impact_notes).length ? data.impact_notes.map(note => el("p", "secondary", note)) :
             box("secondary", "报告未附加扫描范围。请结合原始代码复核。")));
+    }
+
+    function updatesView() {
+      const { previous_head, added, retained, absent, changed_files } = data.incremental;
+      const index = new Map(findings.map(f => [f.id, f]));
+      const current = (name, ids) => box("panel", heading(name, ids.length), ids.map(id =>
+        index.has(id) ? riskLink(index.get(id)) : box("tile secondary", id)));
+      return box("stack",
+        box("panel pad prose",
+          box("row", el("strong", "", "全部模块"), span("mono", short(previous_head), " → ", short(revision.head))),
+          el("p", "secondary", "按问题 ID 对比两次报告。新出现的问题可能早已存在，未再报告的问题仍需核实是否修复。")),
+        current("新报告", list(added)), current("再次报告", list(retained)),
+        box("panel", heading("未再报告", list(absent).length),
+          list(absent).map(item => box("tile", item.title, " ", span("secondary", item.id)))),
+        box("panel", heading("两次审查间变动的文件", list(changed_files).length),
+          list(changed_files).map(path => paths.has(path) ?
+            button(path, () => openFile(path), "module link path") :
+            box("tile path", path, " ", span("secondary", "本次无差异")))));
     }
     draw();
   };
