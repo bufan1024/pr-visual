@@ -98,6 +98,53 @@
     let dark = matchMedia("(prefers-color-scheme: dark)").matches;
     unmount = () => cleanup?.();
 
+    // Slice before constructing DOM nodes. Keep page positions across evidence
+    // round trips, but reset them when changing the module scope.
+    const pages = new Map();
+    function paged(name, items, render, selected, compact = false) {
+      const size = 60;
+      if (items.length <= size) return render(items);
+      const count = Math.ceil(items.length / size);
+      const ranges = Array.from({length:count}, (_, i) =>
+        [String(i), (i * size + 1) + "–" + Math.min(items.length, (i + 1) * size) + " / " + items.length]);
+      const current = items.indexOf(selected);
+      const start = current >= 0 ? Math.floor(current / size) : Math.min(pages.get(name) || 0, count - 1);
+      const body = box("batch");
+      const menu = select(name + "范围", ranges, String(start), value => show(Number(value)));
+      const previous = button("上一页", () => show(Number(menu.value) - 1), "btn", name + "上一页");
+      const next = button("下一页", () => show(Number(menu.value) + 1), "btn", name + "下一页");
+      const controls = compact ? menu : box("row pager", previous, menu, next);
+      const panel = box(compact ? "row" : "paged", controls, body);
+      function show(page) {
+        pages.set(name, page);
+        menu.value = String(page);
+        previous.disabled = !page;
+        next.disabled = page + 1 === count;
+        const children = render(items.slice(page * size, (page + 1) * size));
+        body.replaceChildren(...[children].flat());
+        if (body.isConnected && !compact) {
+          if (document.activeElement === document.body) menu.focus({ preventScroll:true });
+          if (panel.getBoundingClientRect().top < controls.getBoundingClientRect().top) {
+            panel.scrollIntoView({block:"start"});
+          }
+        }
+      }
+      show(start);
+      panel.reveal = item => {
+        const i = items.indexOf(item);
+        if (i >= 0 && Math.floor(i / size) !== Number(menu.value)) show(Math.floor(i / size));
+      };
+      return panel;
+    }
+    function groupedSelect(name, options, value, change) {
+      const fixed = options[0]?.[0] === "" ? [options[0]] : [];
+      const items = options.slice(fixed.length);
+      const selected = items.find(([id]) => id === value);
+      return paged(name, items, part => {
+        const keep = selected && !part.includes(selected) ? [selected] : [];
+        return select(name, [...fixed, ...keep, ...part], value, change);
+      }, selected, true);
+    }
     function subset(items, field) {
       if (!group) return items;
       const ids = new Set(changes.filter(c => c.module === group.id).map(c => c.id));
@@ -114,6 +161,7 @@
       window.scrollTo(0, 0);
     }
     function changeModule(id) {
+      pages.clear();
       group = modules.find(item => item.id === id);
       returnPoint = null;
       share({ moduleId:group?.id });
@@ -146,7 +194,7 @@
       const nav = el("nav", "row", [...tabs].map(([id, [name]]) =>
         choice(name, tab === id, () => go(id), "tab")));
       nav.setAttribute("aria-label", "审查视图");
-      const filter = modules.length && tab !== "updates" ? select("业务模块",
+      const filter = modules.length && tab !== "updates" ? groupedSelect("业务模块",
         [["", "全部模块"], ...modules.map(m => [m.id, m.title])], group?.id || "", changeModule) : null;
       root.replaceChildren(bar, box("page", title, box("nav", nav, filter), frame));
       frame.append(tabs.get(tab)[1]());
@@ -156,11 +204,11 @@
 
     function moduleList() {
       return box("panel", heading("业务模块", modules.length),
-        modules.map(m => choice([
+        paged("模块清单", modules, part => part.map(m => choice([
           box("row", el("strong", "", m.title), span("spacer"), counts(countsFor(m))),
           box("secondary", m.summary),
           span("file-count", list(m.files).length + " 个文件")
-        ], group === m, () => changeModule(group === m ? "" : m.id), "module")));
+        ], group === m, () => changeModule(group === m ? "" : m.id), "module")), group));
     }
     function coverageDetail(batch, cases) {
       const reviewedText = batch.filter(f => reviewed.has(f.path) && (f.additions || f.deletions));
@@ -174,7 +222,7 @@
         const count = items.length ? (items.length - missing.length) + "/" + items.length : "—";
         metrics.append(span("measure", name, " ", el("strong", missing.length ? "amber" : "", count)));
         if (missing.length) gaps.push(box("file", el("strong", "", reason + " · " + missing.length),
-          box("row", missing.map(locate))));
+          paged(name, missing, part => box("row", part.map(locate)))));
       }
       metric("文件已审", batch, f => reviewed.has(f.path), "未检查的文件",
         f => button(f.path + " · " + skipped.get(f.path), () => openFile(f.path), "link path"));
@@ -283,7 +331,7 @@
         changeSummary(),
         box("columns", modules.length > 0 && moduleList(),
           box("panel wide", heading("文件清单", batch.length),
-            batch.length ? batch.map(fileRow) : empty("没有匹配的文件"))));
+            batch.length ? paged("文件清单", batch, part => part.map(fileRow)) : empty("没有匹配的文件"))));
     }
 
     // Evidence and diff share a single file index from the renderer.
@@ -404,8 +452,8 @@
         select("风险级别", [["","全部级别"], ...["P0","P1","P2","P3"].map(k => [k,k])],
           severity, v => { severity = v; draw(); }),
         span("secondary", "共 " + batch.length + " 条"));
-      const menu = box("panel choice-list", batch.map(f =>
-        choice([badge(f), " ", f.title], f === current, () => { selectedRisk = f; share({ finding:f }); draw(); }, "module")));
+      const menu = box("panel choice-list", paged("问题清单", batch, part => part.map(f =>
+        choice([badge(f), " ", f.title], f === current, () => { selectedRisk = f; share({ finding:f }); draw(); }, "module")), current));
       return box("stack", filters, current ?
         box("columns", menu, box("wide", riskDetail(current))) :
         empty("当前筛选未列出问题。请结合文件覆盖和验证状态判断。"));
@@ -428,8 +476,8 @@
       if (!file) return empty("没有匹配的文件");
       const focus = file.path === anchor?.file ? anchor : null;
       const menu = box("panel choice-list", heading("变更文件", batch.length),
-        batch.map(f => choice([span("path", f.path), " ", counts([f])], file === f,
-          () => openFile(f.path), "module")));
+        paged("变更文件", batch, part => part.map(f => choice([span("path", f.path), " ", counts([f])], file === f,
+          () => openFile(f.path), "module")), file));
       const tools = box("row pad", returnPoint &&
         button("← 返回" + tabs.get(returnPoint.tab)[0], returnFromFile, "link"),
         el("strong", "path", file.path), counts([file]),
@@ -574,7 +622,7 @@
     function changeSummary() {
       const items = changes.filter(c => !group || c.module === group.id);
       if (!items.length) return null;
-      return box("panel", heading("行为变更", items.length), items.map(c => {
+      return box("panel", heading("行为变更", items.length), paged("行为变更", items, part => part.map(c => {
         const links = scenarios.filter(s => list(s.changes).includes(c.id));
         const item = el("details", "change",
           el("summary", "", c.title),
@@ -585,7 +633,7 @@
             links.map(s => button(s.title + " ↗", () => showScenario(s), "link"))));
         item.open = items.length === 1;
         return item;
-      }));
+      })));
     }
     function showScenario(item) {
       if (!shownScenarios().includes(item)) group = null;
@@ -621,7 +669,7 @@
       const related = active().filter(f => list(s.findings).includes(f.id));
       return box("panel pad prose",
         box("row", batch.length === 1 ? el("h3", "", s.title) :
-          select("切换场景", batch.map(item => [item.id, item.title]), s.id,
+          groupedSelect("切换场景", batch.map(item => [item.id, item.title]), s.id,
             id => showScenario(batch.find(item => item.id === id))),
           span("kind", verification(s)), span("spacer"),
           agentControls({ scenario:s })),
@@ -638,10 +686,10 @@
     }
     function scenarioTable(batch) {
       const scoped = active();
-      const table = el("table", "cases",
+      const table = part => el("table", "cases",
         el("thead", "", el("tr", "", ["场景", "改动前", "改动后", "验证", "关联问题"]
           .map(col => el("th", "", col)))),
-        el("tbody", "", batch.map(item => {
+        el("tbody", "", part.map(item => {
           const related = scoped.filter(f => list(item.findings).includes(f.id));
           return el("tr", "",
             el("td", "", button(item.title, () => showScenario(item), "link")),
@@ -653,7 +701,7 @@
       const title = heading("同一输入下的行为", batch.length);
       title.append(span("spacer"), span("secondary", "选择场景查看路径与证据"));
       return box("panel", title,
-        box("table-scroll", table));
+        paged("场景清单", batch, part => box("table-scroll", table(part))));
     }
     function timelineView(s) {
       const { before, after } = s.timeline;
@@ -830,7 +878,7 @@
         }, "mode"))),
         span("spacer"),
         compact ? button("展开流程 ↗", () => { selectedScenario = s; go("graph"); }) :
-          select("高亮场景", [["","全部路径"], ...shownScenarios().map(item => [item.id,item.title])],
+          groupedSelect("高亮场景", [["","全部路径"], ...shownScenarios().map(item => [item.id,item.title])],
             s?.id || "", id => {
               selectedScenario = scenarios.find(item => item.id === id);
               if (parallel && !selectedScenario) version = "compare";
@@ -1168,7 +1216,7 @@
           button("导入笔记", () => input.click()), input, button("导出笔记", download)),
         box("secondary", "笔记与已读状态仅用于当前快照。导入会合并已读文件，同一文件优先保留本地笔记。"),
         feedback),
-        box("panel", shownFiles().map(f => noteEditor(f.path, true))));
+        box("panel", paged("笔记文件", shownFiles(), part => part.map(f => noteEditor(f.path, true)))));
     }
 
     let impactChange = "", impactSide = "", impactDepth = "direct";
@@ -1184,7 +1232,9 @@
     function impactView() {
       const calls = subset(list(data.impact), "change");
       const oldFiles = new Map(files.filter(f => f.status !== "added").map(f => [f.old_path, f]));
-      const available = changes.filter(c => calls.some(a => a.change === c.id));
+      const called = new Set(calls.map(call => call.change));
+      const available = changes.filter(c => called.has(c.id));
+      const byChange = new Map(available.map(c => [c.id, c]));
       const levels = [["direct","直接调用"]];
       if (calls.some(c => c.via)) levels.push(["via","间接调用 · 两跳"]);
       if (calls.some(c => c.confidence === "inferred")) levels.push(["candidate","仅待核实候选"]);
@@ -1204,7 +1254,7 @@
         const isTest = /(^|\/)(__tests__|tests?|spec)\/|(?:[._](?:test|spec))\.[^.]+$/i.test(site.file);
         (isTest ? tests : main).push(site);
       }
-      const menu = select("关联变更", [["","全部变更"], ...available.map(c => [c.id,c.title])],
+      const menu = groupedSelect("关联变更", [["","全部变更"], ...available.map(c => [c.id,c.title])],
         impactChange, value => { impactChange = value; draw(); });
       const status = { line:"调用行已改", function:"所在函数已改", unchanged:"调用方未见变更", unknown:"变更情况未知" };
       function location(site, side) {
@@ -1224,12 +1274,12 @@
               status[call.caller_status] || "旧版记录 · 需重新分析"),
             span("kind", call.confidence === "resolved" ? "静态解析" : "推断 · 待核实")),
           box("row actions", location(call, side), call.via && ["→", location(call.via, side)],
-            changes.filter(c => call.changes.has(c.id)).map(c =>
+            Array.from(call.changes, id => byChange.get(id)).map(c =>
               el("details", "locations", el("summary", "link", c.title),
                 box("row", c.anchors.map(evidence))))));
       }
       const testList = el("details", "panel tests",
-        el("summary", "", "测试代码", span("count", tests.length)), tests.map(row));
+        el("summary", "", "测试代码", span("count", tests.length)), paged("测试调用", tests, part => part.map(row)));
       testList.open = !main.length;
       return box("stack",
         box("row", menu, levels.length > 1 && select("调用层级", levels, impactDepth,
@@ -1243,7 +1293,7 @@
             impactDepth === "candidate" ? " 处待核实候选" : " 处直接调用 · 同一行同一目标合并展示"))),
         box("secondary", list(data.impact_notes).length ? data.impact_notes.join(" ") :
           "报告未附加扫描范围。请结合原始代码复核。"),
-        main.length > 0 && box("panel", heading("非测试路径", main.length), main.map(row)),
+        main.length > 0 && box("panel", heading("非测试路径", main.length), paged("非测试调用", main, part => part.map(row))),
         tests.length > 0 && testList,
         !sites.size && empty("当前范围没有可展示的调用记录，仍可能存在未识别的路径。"));
     }
@@ -1254,7 +1304,7 @@
       const index = new Map(findings.map(f => [f.id, f]));
       const changed = new Set(updated.map(f => f.id));
       const current = (name, ids) => ids.length > 0 &&
-        box("panel", heading(name, ids.length), ids.map(id => riskLink(index.get(id))));
+        box("panel", heading(name, ids.length), paged(name, ids, part => part.map(id => riskLink(index.get(id)))));
       const patchByPath = new Map(list(patches).map(f => [f.path, f]));
       const resolved = new Map();
       for (const record of checks.values()) {
@@ -1284,15 +1334,18 @@
         });
         return item;
       }
-      const fileList = box("panel", heading("两轮间补丁有变化的文件", changed_files.length),
-        changed_files.map(deltaFile));
+      const deltaPages = paged("本轮文件", changed_files, part => {
+        details.clear();
+        return part.map(deltaFile);
+      });
+      const fileList = box("panel", heading("两轮间补丁有变化的文件", changed_files.length), deltaPages);
       function previousIssue(item) {
         const a = item.anchor;
         const head = item.last_head || previous_head;
         const base = item.last_head ? item.last_merge_base : previous_merge_base;
         const ref = a?.side === "old" ? base : head;
         const last = revision.worktree ? item.last_snapshot : head;
-        const delta = details.get(a?.file);
+        const delta = patchByPath.get(a?.file)?.rows.length;
         const checkId = resolved.get(item.id);
         return box("tile prose", box("row", item.severity && badge(item), el("strong", "", item.title),
           last && span("secondary", revision.worktree ? "最后报告快照 " : "最后报告版本 ", short(last)),
@@ -1301,7 +1354,10 @@
           a && box("row", span("path", where(a)), span("secondary", a.side === "old" ? "原报告改前" : "原报告改后"),
             repo && ref && external(repo + "/blob/" + ref + "/" +
               a.file.split("/").map(encodeURIComponent).join("/") + "#L" + a.line, "原报告源码"),
-            delta && button("核对本轮补丁", delta, "link")));
+            delta > 0 && button("核对本轮补丁", () => {
+              deltaPages.reveal?.(a.file);
+              details.get(a.file)?.();
+            }, "link")));
       }
       return box("stack",
         box("panel pad prose",
@@ -1311,10 +1367,10 @@
           el("p", "secondary", "按问题 ID 比较全部模块。新报告的问题可能早已存在。只有附上本轮修复验证记录才标为已验证修复。"),
           !patches && box("notice", patch_note || "旧版报告没有附两轮间的代码差异。")),
         current("新报告", added),
-        updated.length > 0 && box("panel", heading("状态变化", updated.length), updated.map(old =>
-          box("tile", box("secondary", state(old), " → ", state(index.get(old.id))), riskLink(index.get(old.id))))),
+        updated.length > 0 && box("panel", heading("状态变化", updated.length), paged("状态变化", updated, part => part.map(old =>
+          box("tile", box("secondary", state(old), " → ", state(index.get(old.id))), riskLink(index.get(old.id)))))),
         current("再次报告", retained.filter(id => !changed.has(id))),
-        absent.length > 0 && box("panel", heading("未再报告", absent.length), absent.map(previousIssue)),
+        absent.length > 0 && box("panel", heading("未再报告", absent.length), paged("未再报告", absent, part => part.map(previousIssue))),
         fileList);
     }
 
