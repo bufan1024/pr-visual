@@ -197,3 +197,24 @@ dialog.agent { width:min(540px,94%); max-height:90vh; overflow:auto; padding:22p
 .btn.primary { color:var(--card); background:var(--teal); border-color:var(--teal) }
 .btn.primary:hover { opacity:.86 }
 .btn:disabled { opacity:.5; cursor:default }
+
+/* Bound the app height independently of the host iframe's auto-resize. */
+.mcp-inline #app { min-height:0; max-height:640px; overflow:auto; border-radius:12px }
+.mcp-inline .top { padding:6px 12px; min-height:0; gap:8px }
+.mcp-inline .page { width:calc(100% - 24px); padding-bottom:12px }
+.mcp-inline .title { padding:10px 0 4px; gap:3px }
+.mcp-inline h1 { font-size:17px }
+.mcp-inline .nav { gap:5px; margin-bottom:8px }
+.mcp-inline nav.row { flex-wrap:nowrap; overflow-x:auto; gap:14px }
+.mcp-inline .tab { white-space:nowrap; padding-block:7px }
+.mcp-inline .graph .pad { padding:8px 10px; gap:6px }
+.mcp-inline .graph-area { min-height:292px }
+.mcp-inline .key { padding:0 10px 8px; gap:6px }
+.mcp-inline .node-panel { padding:10px }
+.mcp-inline .node-panel select { margin-bottom:7px }
+@media(max-width:850px) {
+  .mcp-inline .node-panel { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:8px }
+  .mcp-inline .node-panel select { margin:0 }
+  .mcp-inline .node-detail { display:contents }
+  .mcp-inline .node-detail > :not(:first-child) { grid-column:1/-1; margin:0 }
+}
