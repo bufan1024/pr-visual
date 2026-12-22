@@ -187,6 +187,10 @@ def validate(data, *, building=False):
         check(not path.is_absolute() and ".." not in path.parts and bool(path.parts), "invalid caller path")
         check(type(call["changed"]) is bool and call["confidence"] in {"resolved", "inferred"},
               "invalid caller classification")
+        if "caller_status" in call:
+            status = call["caller_status"]
+            check(status in ("line", "function", "unchanged", "unknown") and
+                  call["changed"] == (status in ("line", "function")), "invalid caller status")
     for note in array(data.get("impact_notes", [])):
         text(note)
     validate_delta(data)

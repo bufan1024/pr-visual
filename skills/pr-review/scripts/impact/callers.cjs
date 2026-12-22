@@ -115,11 +115,12 @@ function visit(node, container) {
     if (match) {
       const file = node.getSourceFile();
       const site = ts.isPropertyAccessExpression(expr) ? expr.name : expr;
+      const scope = container ? owner(container) : node;
       for (const change of match.target.ids) {
         report.calls.push({
           caller: container ? label(container) : "<module>",
           file: file.fileName.slice(1), line: lineAt(file, site.getStart(file)),
-          changed: changes(container ? owner(container) : node).length > 0,
+          start: lineAt(file, scope.getStart(file)), end: lineAt(file, scope.end - 1),
           callee: match.target.name, confidence: match.confidence, change,
         });
       }

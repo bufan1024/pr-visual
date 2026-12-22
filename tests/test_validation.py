@@ -142,7 +142,12 @@ class ReviewTest(unittest.TestCase):
                    change=self.data["changes"][0]["id"], confidence="resolved", language="Go")
         self.data["impact"] = [row]
         validate(self.data)
-        for invalid in [dict(file="../other"), dict(line=0), dict(confidence="trace"), dict(change="other")]:
+        for status in ("line", "function", "unchanged", "unknown"):
+            self.data["impact"] = [dict(row, caller_status=status, changed=status in ("line", "function"))]
+            validate(self.data)
+        for invalid in [dict(file="../other"), dict(line=0), dict(confidence="trace"), dict(change="other"),
+                        dict(caller_status="no"), dict(caller_status="line"),
+                        dict(caller_status="unknown", changed=True)]:
             self.data["impact"] = [{**row, **invalid}]
             with self.assertRaises(ValueError):
                 validate(self.data)

@@ -1,6 +1,7 @@
 """Read-only caller analysis. Only the installed analyzers run, never the target."""
 from __future__ import annotations
 
+from bisect import bisect_left
 import json
 import os
 from pathlib import Path
@@ -8,6 +9,8 @@ import re
 import shutil
 import stat
 import subprocess
+
+from collect_diff import HUNK
 
 _HELPERS = Path(__file__).resolve().with_name("impact")
 _LIMIT_FILES = 3000
@@ -138,13 +141,46 @@ def _typescript(repo, env):
     return [_tool("node", repo, env), str(_HELPERS / "callers.cjs"), str(compiler.resolve())]
 
 
+def _edits(file):
+    """Deletions occupy a gap between two surviving lines, not the next line."""
+    if file.get("unavailable"):
+        return None
+    added, gaps = set(), set()
+    for row in file["rows"]:
+        if row["kind"] == "hunk":
+            hunk = HUNK.match(row["text"])
+            previous = int(hunk[3]) if hunk[4] == "0" else int(hunk[3]) - 1
+        elif row["kind"] == "del":
+            gaps.add(previous)
+        else:
+            previous = row["new"]
+            if row["kind"] == "add":
+                added.add(previous)
+    return sorted(added), sorted(gaps)
+
+
+def _caller_status(record, edits):
+    start, end = record.pop("start"), record.pop("end")
+    if edits is None or (ranges := edits.get(record["file"], ([], []))) is None:
+        return "unknown"
+    added, gaps = ranges
+    i = bisect_left(added, record["line"])
+    if i < len(added) and added[i] == record["line"]:
+        return "line"
+    i, j = bisect_left(added, start), bisect_left(gaps, start)
+    if (i < len(added) and added[i] <= end) or (j < len(gaps) and gaps[j] < end):
+        return "function"
+    return "unchanged"
+
+
 def analyze(repo: Path, revision: str, changes: list[dict], *,
-            include_untracked: bool = False) -> tuple[list[dict], list[str]]:
+            include_untracked: bool = False, diff_files: list[dict] | None = None) -> tuple[list[dict], list[str]]:
     """Return direct callers of functions intersecting new-side anchors and coverage notes."""
     repo = Path(repo).resolve()
     if revision != "WORKTREE" and not re.fullmatch(r"[0-9a-fA-F]{40}|[0-9a-fA-F]{64}", revision):
         raise ValueError("impact requires a full commit ID or WORKTREE")
     results, notes = [], []
+    edits = {f["path"]: _edits(f) for f in diff_files} if diff_files is not None else None
     analyzers = [
         ("Go", (".go",), _go, "需本机安装 Go 1.20+",
          "使用本仓 AST 与类型信息，未加载外部依赖或筛选构建标签。接口派发可能遗漏。"),
@@ -187,7 +223,9 @@ def analyze(repo: Path, revision: str, changes: list[dict], *,
             if analysis["invalid"]:
                 notes.append(f"{language} 有 {analysis['invalid']} 个文件存在语法错误。")
             for record in analysis["calls"]:
-                results.append({**record, "language": language})
+                status = _caller_status(record, edits)
+                results.append({**record, "language": language, "caller_status": status,
+                                "changed": status in ("line", "function")})
         except (OSError, subprocess.SubprocessError, ValueError):
             notes.append(f"{language} 读取版本或调用分析失败，{dependency}。结果不完整。")
     results.sort(key=lambda r: (r["file"], r["line"], r["change"], r["callee"]))

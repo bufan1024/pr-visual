@@ -729,10 +729,22 @@
     function impactView() {
       const calls = subset(list(data.impact), "change");
       const available = changes.filter(c => calls.some(a => a.change === c.id));
-      const batch = calls.filter(c => (!impactChange || c.change === impactChange) &&
-        (!onlyUntouched || !c.changed));
+      const sites = new Map();
+      for (const call of calls) {
+        if (impactChange && call.change !== impactChange) continue;
+        if (onlyUntouched && call.caller_status !== "unchanged") continue;
+        const key = JSON.stringify([call.file, call.line, call.callee]);
+        if (!sites.has(key)) sites.set(key, { ...call, changes:new Set() });
+        sites.get(key).changes.add(call.change);
+      }
+      const main = [], tests = [];
+      for (const site of sites.values()) {
+        const isTest = /(^|\/)(__tests__|tests?|spec)\/|(?:[._](?:test|spec))\.[^.]+$/i.test(site.file);
+        (isTest ? tests : main).push(site);
+      }
       const menu = select("关联变更", [["","全部变更"], ...available.map(c => [c.id,c.title])],
         impactChange, value => { impactChange = value; draw(); });
+      const status = { line:"调用行已改", function:"所在函数已改", unchanged:"调用方未见变更", unknown:"变更情况未知" };
       function row(call) {
         const file = paths.get(call.file);
         const anchor = {file:call.file,side:"new",line:call.line};
@@ -740,20 +752,27 @@
         return box("tile",
           box("row", span("kind", call.language), el("strong", "path", call.caller),
             "→", el("strong", "path", call.callee), span("spacer"),
-            span(call.changed ? "secondary" : "amber", call.changed ? "调用方涉及变更" : "调用方未见变更"),
+            span(call.caller_status === "unchanged" ? "amber" : "secondary",
+              status[call.caller_status] || "旧版记录 · 需重新分析"),
             span("kind", call.confidence === "resolved" ? "静态解析" : "推断")),
           box("row actions", visible ? evidence(anchor) : span("path", where(anchor)),
             !visible && sourceLink({ path:call.file }, anchor),
-            list(changes.find(c => c.id === call.change)?.anchors).map(evidence)));
+            changes.filter(c => call.changes.has(c.id)).map(c =>
+              el("details", "locations", el("summary", "link", c.title),
+                box("row", c.anchors.map(evidence))))));
       }
+      const testList = el("details", "panel tests",
+        el("summary", "", "测试代码", span("count", tests.length)), tests.map(row));
+      testList.open = !main.length;
       return box("stack",
-        box("row", menu, choice("仅未见变更的调用方", onlyUntouched,
-          () => { onlyUntouched = !onlyUntouched; draw(); }, "btn")),
-        box("panel", heading("直接调用", batch.length),
-          batch.length ? batch.map(row) : empty("没有可展示的调用记录，仍可能存在未识别的路径。")),
-        box("panel pad prose", el("strong", "", "分析边界"),
-          list(data.impact_notes).length ? data.impact_notes.map(note => el("p", "secondary", note)) :
-            box("secondary", "报告未附加扫描范围。请结合原始代码复核。")));
+        box("row", menu, calls.some(c => c.caller_status) && choice("仅未见变更的调用方", onlyUntouched,
+          () => { onlyUntouched = !onlyUntouched; draw(); }, "btn"),
+          span("secondary", sites.size + " 处直接调用 · 同一行同一目标合并展示")),
+        box("secondary", list(data.impact_notes).length ? data.impact_notes.join(" ") :
+          "报告未附加扫描范围。请结合原始代码复核。"),
+        main.length > 0 && box("panel", heading("非测试路径", main.length), main.map(row)),
+        tests.length > 0 && testList,
+        !sites.size && empty("当前范围没有可展示的调用记录，仍可能存在未识别的路径。"));
     }
 
     function updatesView() {

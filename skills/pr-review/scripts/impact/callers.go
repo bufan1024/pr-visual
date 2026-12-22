@@ -30,7 +30,8 @@ type edge struct {
 	File       string `json:"file"`
 	Line       int    `json:"line"`
 	Change     string `json:"change"`
-	Changed    bool   `json:"changed"`
+	Start      int    `json:"start"`
+	End        int    `json:"end"`
 	Confidence string `json:"confidence"`
 }
 
@@ -212,19 +213,21 @@ func main() {
 				return true
 			}
 			caller := file.Name.Name + ".<init>"
-			changed := len(w.changes(call)) > 0
+			var owner ast.Node = call
 			if parent != nil && call.End() <= parent.End() {
 				caller = file.Name.Name + "." + parent.Name.Name
 				if f, ok := w.info.Defs[parent.Name].(*types.Func); ok {
 					caller = f.FullName()
 				}
-				changed = len(w.changes(parent)) > 0
+				owner = parent
 			}
 			site := w.fset.PositionFor(name.Pos(), false)
 			for _, id := range targets[fn] {
 				result.Calls = append(result.Calls, edge{
 					Caller: caller, Callee: fn.FullName(), File: site.Filename, Line: site.Line,
-					Change: id, Changed: changed, Confidence: confidence,
+					Change: id, Confidence: confidence,
+					Start: w.fset.PositionFor(owner.Pos(), false).Line,
+					End:   w.fset.PositionFor(owner.End(), false).Line,
 				})
 			}
 			return true
