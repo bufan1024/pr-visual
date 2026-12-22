@@ -9,6 +9,7 @@ import re
 import shutil
 import stat
 import subprocess
+import sys
 
 from collect_diff import HUNK
 
@@ -17,6 +18,7 @@ _LIMIT_FILES = 3000
 _LIMIT_BYTES = 24 * 1024 * 1024
 _LIMIT_SOURCE = 1024 * 1024
 TS_JS_SUFFIXES = (".ts", ".tsx", ".js", ".jsx", ".mts", ".cts", ".mjs", ".cjs")
+SUPPORTED_SUFFIXES = (".go", ".py", *TS_JS_SUFFIXES)
 _SKIP_DIRS = {".git", "node_modules", "vendor", ".next", ".yarn"}
 
 
@@ -52,7 +54,7 @@ def _git(repo: Path, env: dict, *args: str, data: bytes = b"") -> bytes:
 
 def _source_files(repo, revision, paths, suffixes, env, include_untracked=False):
     """Transfer bounded source text, never paths that an analyzer needs to open."""
-    manifest = "go.mod" if ".go" in suffixes else "package.json"
+    manifest = "go.mod" if ".go" in suffixes else "package.json" if ".ts" in suffixes else None
 
     def relevant(path):
         return (path.endswith(suffixes) or Path(path).name == manifest) and not (
@@ -122,6 +124,10 @@ def _source_files(repo, revision, paths, suffixes, env, include_untracked=False)
                 pass
             pos += size + 1
     return texts, len(entries) - len(texts)
+
+
+def _python(repo, env):
+    return [sys.executable, "-I", str(_HELPERS / "callers.py")]
 
 
 def _go(repo, env):
@@ -237,6 +243,8 @@ def analyze(repo: Path, revision: str, changes: list[dict], *, side: str = "new"
         if f.get("status") != ("added" if side == "old" else "deleted")
     }
     analyzers = [
+        ("Python", (".py",), _python, "需 Python 3.10+",
+         "支持模块函数、显式导入和类内调用。动态派发、嵌套函数及自定义导入路径可能遗漏。"),
         ("Go", (".go",), _go, "需本机安装 Go 1.20+",
          "使用本仓 AST 与类型信息，未加载外部依赖或筛选构建标签。接口派发可能遗漏。"),
         ("TypeScript/JS", TS_JS_SUFFIXES,
@@ -272,7 +280,10 @@ def analyze(repo: Path, revision: str, changes: list[dict], *, side: str = "new"
             output = subprocess.run(cmd, input=payload.encode("utf-8"), cwd=_HELPERS,
                                     env=env, capture_output=True, timeout=90, check=True)
             analysis = json.loads(output.stdout)
-            notes.append(f"{language} 追踪直接调用和静态解析的两跳调用，推断候选不继续展开。{limits}")
+            if language in ("Go", "TypeScript/JS"):
+                notes.append(f"{language} 追踪直接调用和静态解析的两跳调用，推断候选不继续展开。{limits}")
+            else:
+                notes.append(f"{language} 仅推断直接调用。{limits}")
             if analysis.get("limited"):
                 notes.append(f"{language} 间接调用仅保留前 1,000 条关联。")
             if analysis["invalid"]:

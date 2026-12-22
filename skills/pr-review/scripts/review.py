@@ -92,12 +92,12 @@ def add_callers(data, repo):
 
 def preview_callers(snap, repo):
     """Find candidates before the agent has picked any evidence anchors."""
-    from impact import TS_JS_SUFFIXES
+    from impact import SUPPORTED_SUFFIXES
 
     inventory({**snap, "original_title": snap["title"]})
     targets, skipped = [], []
     for file in snap["files"]:
-        if file.get("unavailable") or not any(p.endswith((".go", *TS_JS_SUFFIXES))
+        if file.get("unavailable") or not any(p.endswith(SUPPORTED_SUFFIXES)
                                                for p in (file["path"], file["old_path"])):
             skipped.append(file["path"])
             continue
