@@ -62,3 +62,22 @@ TypeScript、JavaScript 项目还需要 Node.js 和工具目录中的 TypeScript
 在请求中附上上次报告的 JSON 路径和本次 PR。Agent 读取旧问题，核对新版本并在构建时加 `--previous /path/to/review.json`。在「增量复核」中可对比新增、再次报告和未再报告的问题以及补丁变化。问题按稳定 ID 匹配，未再报告仍需验证是否已经修复。
 
 GitHub 仅比较同仓库同编号 PR。本地要求同一根目录、相同审查模式和未跟踪文件范围，需使用带目录摘要的新版快照。补丁比较忽略纯行号平移。若远端没有提供补丁，元数据相同的二进制变更可能无法区分。
+
+### 在 Agent 中打开报告
+
+需要接入 MCP 时，请先在可信的 PR Visual 检出目录按以下方式配置。使用 Node.js 22.16+、npm 及 Python 3.10+。这是独立于 Skill 的可选步骤。载入可信的代码后再开启服务，避免在作为审查目标的项目中运行命令。
+
+```sh
+npm --prefix mcp ci --ignore-scripts
+mkdir -p -m 700 "$HOME/.pr-visual/reports"
+cp -n examples/refund.json "$HOME/.pr-visual/reports/refund.json"
+codex mcp add pr-visual -- node "$PWD/mcp/server.mjs" --reports-dir "$HOME/.pr-visual/reports"
+```
+
+在新会话中输入「用 PR Visual 打开 refund 审查报告」。支持 MCP Apps 的宿主可内嵌交互图。不支持内嵌的客户端会收到摘要，可继续用 HTML。
+
+生成新报告时，可说「用 $pr-review 审查这个 PR，报告保存为 ~/.pr-visual/reports/pr42.json，完成后用 show_review 打开 pr42」。只把允许当前宿主读取的报告放进专用目录。文件名、大小限制和其他客户端的配置见 [MCP 接入说明](mcp/README.md)。
+
+```sh
+npm --prefix mcp test
+```

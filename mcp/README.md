@@ -1,0 +1,29 @@
+# PR Visual MCP App
+
+本地 stdio 服务展示已经生成的 v2 报告。宿主只需要传报告 ID，不能指定 HTML、脚本或任意路径。页面与离线版共用同一套审查视图。
+
+## 启用
+
+使用 Node.js 22.16+、npm 和 Python 3。先在本目录执行 `npm ci --ignore-scripts` 和 `npm test`。创建一个专用的本地报告目录，把已审查的 `refund.json` 放在该目录下。可以用仓库的 `examples/refund.json` 试用。
+
+在宿主里注册以下 stdio 服务，替换两个绝对路径。
+
+```json
+{
+  "mcpServers": {
+    "pr-visual": {
+      "command": "node",
+      "args": ["/absolute/pr-visual/mcp/server.mjs", "--reports-dir", "/absolute/reports"]
+    }
+  }
+}
+```
+
+在对话里说「用 PR Visual 打开 refund 审查报告」。工具 `show_review` 接受 `{"report_id":"refund"}`。文件名为 ID 加 `.json`，ID 限 1–80 个 ASCII 字母、数字、连字符或下划线，首位为字母或数字。使用普通文件，输入与校验后数据各限 16 MiB。
+
+## 数据边界
+
+- 只放入允许该宿主读取的报告。任何能调用此工具的会话都可以按 ID 读取目录中的报告。不要将源码目录或下载目录直接授权给宿主。
+- 服务器调用本项目的 Python 校验器，把完整报告放在工具返回的 `_meta.review` 中。常规文本与结构化摘要省略源码行。宿主仍能访问完整内容，使用前确认宿主的数据处理策略。
+- [MCP Apps](https://modelcontextprotocol.io/extensions/apps/overview) 宿主可展示内嵌界面。只支持文本或丢弃工具元数据的宿主可查看摘要，然后使用离线 HTML 报告。
+- 静态资源来自安装目录，首次读取时在内存中打包官方 App SDK。报告文件不会作为 HTML 执行。修改页面或桥接代码后重启服务。

@@ -1,0 +1,22 @@
+{
+  "name": "pr-visual-mcp",
+  "version": "0.3.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.16"
+  },
+  "scripts": {
+    "test": "node --test",
+    "start": "node server.mjs"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/ext-apps": "2.2.0",
+    "@modelcontextprotocol/server": "2.6.0",
+    "esbuild": "0.28.2",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@modelcontextprotocol/client": "2.6.0"
+  }
+}
