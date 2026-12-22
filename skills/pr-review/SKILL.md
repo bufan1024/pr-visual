@@ -33,7 +33,7 @@ Check the snapshot ID. Start with unchanged callers of changed functions and ins
 
 1. Group changed files by user-visible behavior. Identify the entry point, relevant unchanged callers, persistence and error exits before proposing defects. On large reviews, prioritize shared contracts and high-risk paths. Record any omissions explicitly.
 2. Compare the same input at both revisions. Cover normal, boundary and failure cases where relevant, including what should stay the same. Put the most informative cases first. Explain the intended benefit even when there are no findings.
-3. Show the shortest supported path through the changed steps and exits. Mark inferred relationships. For retries or races, describe the order of events and final observable state. Include only findings the specific scenario triggers. Distinguish parallel branches with edge IDs where necessary. Never treat an inferred path as a trace.
+3. Show the shortest supported path through the changed steps and exits. Mark inferred relationships. For retries or races, add a scenario timeline when the ordering matters. Mark only events directly recorded by the scenario check as observed. Explain the final state. Include only findings the specific scenario triggers. Distinguish parallel branches with edge IDs where necessary. Never treat an inferred path as a trace.
 
 ## 3. Check for counterexamples
 
