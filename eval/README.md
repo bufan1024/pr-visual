@@ -38,3 +38,9 @@ PR_VISUAL_EVAL_INPUTS="$out" python3 -m unittest discover -s tests -p test_eval_
 `python3 -I eval/score.py /path/to/reports/*.json` 接受每版一份已经生成的报告。传入报告本身，排除分析输入和原始快照。工具先校验报告格式和三个提交版本，再比较位置与词组。对本地报告用目录名和三个提交识别，GitHub 报告另核对仓库和 PR 号。
 
 `not_run` 列出缺失的样本，`missing_behaviors` 和 `missed_known` 分别列出未匹配的行为和已知缺陷。一个匹配项最多计一次。未匹配的新增问题保留在 `needs_adjudication`，可能是误报，也可能是标注外的真实问题。两轮结果一起提交并核对修复凭证时，才把旧问题列为 `verified_fixes`。输出可以逐条回看，不能将关键词命中率等同于审查准确率。
+
+## 跨轮比较
+
+将每次 score 输出保存为单独文件，用 `python3 -I eval/compare.py run-a.json run-b.json` 汇总同一组样本。保留模型、预算、输入和评审条件一致，独立运行至少两次才解释稳定性。单个文件也可查看该轮的计数。对每对运行的同一案例，按已匹配的标注 ID 计算交集与并集大小之比，再对非空并集取平均。这不能反映未标注新问题的稳定性。
+
+独立人工复核后可以在每轮评分 JSON 顶层补充 `"adjudication":{"query12785":{"cleanup":"confirmed","other":"false_positive"}}`，内层键必须使用该案例实际报告的问题 ID。未判定问题计为 pending，不参与精确率。误报占比的分母是已判定的报告问题，不能当作所有负例中的误报率。已知风险匹配率使用标注数量作分母。缺数据或无适用项时返回 null，效率指标只统计提供了数据的报告。
