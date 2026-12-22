@@ -1,7 +1,11 @@
+from pathlib import Path
+import subprocess
+import tempfile
 import unittest
+from unittest.mock import patch
 
 from test_validation import fixture
-from collect_diff import file_record
+from collect_diff import file_record, local
 from incremental import compare, validate_delta
 
 
@@ -14,15 +18,70 @@ class IncrementalTest(unittest.TestCase):
         self.after["revision"]["head"] = "e" * 40
 
     def test_identify_by_id_and_preserve_absent_title(self):
-        self.before["findings"].append({"id": "gone", "title": "待复核"})
+        anchor = self.before["findings"][0]["anchor"]
+        self.before["findings"].append({"id": "gone", "title": "待复核", "anchor": anchor})
         keep = self.after["findings"][0]
         keep.update(title="New explanation", anchor={"line": 42})
         self.after["findings"].append({"id": "new", "title": "新增"})
         delta = compare(self.before, self.after)
-        self.assertEqual(delta, dict(previous_head=self.before["revision"]["head"],
-            added=["new"], retained=[keep["id"]], absent=[{"id": "gone", "title": "待复核"}],
-            changed_files=[]))
+        self.assertEqual(delta["absent"], [{"id": "gone", "title": "待复核", "anchor": anchor}])
+        self.assertEqual(delta["updated"], [])
+        self.assertEqual(delta["retained"], [keep["id"]])
+        self.assertEqual(delta["added"], ["new"])
         validate_delta(dict(self.after, incremental=delta))
+        # A legacy v2 report has neither previous anchors nor state changes.
+        old = dict(previous_head=self.before["revision"]["head"], added=["new"], retained=[keep["id"]],
+                   absent=[{"id": "gone", "title": "待复核"}], changed_files=[])
+        validate_delta(dict(self.after, incremental=old))
+
+    def test_changed_verdict_and_previous_rename(self):
+        issue = self.before["findings"][0]
+        issue.update(severity="P3", origin="uncertain", verification="unverified")
+        self.before["files"][0]["old_path"] = "old.go"
+        self.before["findings"].append(dict(issue, id="missing", anchor=dict(issue["anchor"], side="old")))
+        delta = compare(self.before, self.after)
+        self.assertEqual(delta["updated"], [dict(id=issue["id"], severity="P3", origin="uncertain",
+                                                 verification="unverified")])
+        self.assertEqual(delta["absent"][0]["anchor"]["file"], "old.go")
+        self.assertEqual(delta["previous_merge_base"], self.before["revision"]["merge_base"])
+        self.assertIn("patch_note", delta)
+        validate_delta(dict(self.after, incremental=delta))
+        for override in (dict(updated=delta["updated"] * 2), dict(previous_merge_base="bad"),
+                         dict(updated=[dict(delta["updated"][0], id="missing")])):
+            with self.assertRaises(ValueError):
+                validate_delta(dict(self.after, incremental={**delta, **override}))
+
+    def test_scoped_head_to_head_diff_and_limits(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp).resolve()
+
+            def git(*args):
+                return subprocess.check_output(["git", "-c", "user.name=Test", "-c", "user.email=t@example.org",
+                                                "-c", "commit.gpgSign=false", "-c", "core.hooksPath=/dev/null",
+                                                *args], cwd=repo, text=True).strip()
+
+            def commit(value):
+                (repo / "module").write_text(value + "\n")
+                git("add", "module")
+                git("commit", "-qm", value)
+                return git("rev-parse", "HEAD")
+
+            git("init", "-q")
+            base = commit("baseline")
+            before = dict(local(repo, base, commit("broken")), findings=[])
+            after = dict(local(repo, base, commit("fixed")), findings=[])
+            delta = compare(before, after, repo=repo)
+            validate_delta(dict(after, incremental=delta))
+            self.assertIn("-broken\n+fixed", delta["patches"][0]["patch"])
+            self.assertNotIn("-baseline", delta["patches"][0]["patch"])
+            delta["patches"][0]["rows"][-1]["text"] = "stale"
+            with self.assertRaisesRegex(ValueError, "delta patch"):
+                validate_delta(dict(after, incremental=delta))
+            with patch("incremental.MAX_DIFF", 4):
+                self.assertIn("patch_note", compare(before, after, repo=repo))
+            for invalid in ("a" * 40, git("rev-parse", "HEAD^{tree}")):
+                before["revision"]["head"] = invalid
+                self.assertIn("patch_note", compare(before, after, repo=repo))
 
     def test_compare_patch_contents(self):
         original = self.after["files"][0]
@@ -55,7 +114,27 @@ class IncrementalTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             compare(self.before, self.after)
         self.before["revision"]["include_untracked"] = True
-        self.assertEqual(compare(self.before, self.after)["added"], [])
+        delta = compare(self.before, self.after)
+        self.assertEqual(delta["added"], [])
+        self.assertIn("工作区", delta["patch_note"])
+
+    def test_resolution_requires_a_check_and_a_previous_absent_finding(self):
+        from validate_review import validate
+        from collect_diff import snapshot
+
+        self.after.update(findings=[], scenarios=[])
+        self.after["snapshot_id"] = snapshot(self.after["revision"], self.after["files"],
+                                              self.after["original_title"])["snapshot_id"]
+        record = dict(id="retry", revision=self.after["revision"]["head"], test="TestRetry",
+                      result="Second delivery recovered", resolves=["early-claim"])
+        self.after["coverage"]["checks"] = [record]
+        with self.assertRaisesRegex(ValueError, "previous review"):
+            validate(self.after)
+        self.after["incremental"] = compare(self.before, self.after)
+        validate(self.after)
+        record["resolves"] = ["missing"]
+        with self.assertRaisesRegex(ValueError, "absent finding"):
+            validate(self.after)
 
     def test_validate_partition_and_paths(self):
         validate_delta(self.after)
@@ -68,9 +147,6 @@ class IncrementalTest(unittest.TestCase):
 
     def test_build_using_previous_report(self):
         import json
-        import tempfile
-        import subprocess
-        from pathlib import Path
         from test_render import CLI
         from collect_diff import snapshot
         from validate_review import ANALYSIS, validate
