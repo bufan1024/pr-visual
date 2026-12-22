@@ -75,7 +75,8 @@
       ["graph", ["业务流程", graphView]],
       ["scenarios", ["场景对比", scenarioView]],
       ["findings", ["审查问题", findingsView]],
-      ["diff", ["代码 Diff", diffView]]
+      ["diff", ["代码 Diff", diffView]],
+      ["notes", ["本地笔记", notesView]]
     ]);
     let tab = "overview";
     let group;
@@ -119,8 +120,9 @@
         button(dark ? "☀" : "☾", () => { dark = !dark; draw(); }, "btn theme", "切换明暗主题"));
       const title = box("title",
         el("h1", "", data.title || "代码审查"),
-        box("row meta", span("mono", short(revision.base) + " → " + short(revision.head)),
-          span("", files.length + " 个文件"), counts(files)));
+        box("row meta", span("mono", short(revision.merge_base || revision.base) + " → " +
+          (revision.worktree ? "工作区" : short(revision.head))),
+          span("", files.length + " 个文件"), counts(files), progressText()));
       const nav = el("nav", "row", [...tabs].map(([id, [name]]) =>
         choice(name, tab === id, () => go(id), "tab")));
       nav.setAttribute("aria-label", "审查视图");
@@ -142,9 +144,9 @@
     }
     function fileRow(file) {
       const reason = skipped.get(file.path);
-      const status = reason || !reviewed.has(file.path) ? "未覆盖" : "已审查";
+      const status = reason || !reviewed.has(file.path) ? "未覆盖" : "AI 已审";
       return box("file",
-        box("row", span("kind", label(file.status)), button(file.path, () => openFile(file.path), "path link"),
+        box("row", readToggle(file.path), span("kind", label(file.status)), button(file.path, () => openFile(file.path), "path link"),
           span("spacer"), counts([file]), span(status === "未覆盖" ? "amber" : "secondary", status)),
         file.old_path && file.old_path !== file.path && box("secondary path", "原路径 " + file.old_path),
         reason && box("secondary", reason));
@@ -262,7 +264,7 @@
           fileMode, value => { fileMode = value; draw(); }),
         sourceLink(file, focus || (fileMode === "old" ? { side: "old" } : null)));
       const body = diffRows(file, focus);
-      return box("columns", menu, box("panel wide", tools,
+      return box("columns", menu, box("panel wide", tools, noteEditor(file.path, false),
         skipped.has(file.path) && box("notice", skipped.get(file.path)),
         file.old_path && file.old_path !== file.path && box("notice path", "原路径 " + file.old_path),
         body));
@@ -519,6 +521,111 @@
         cleanup = () => { observer.disconnect(); cy.destroy(); };
       };
       return panel;
+    }
+
+    // Personal reading state is scoped to the exact snapshot, never sent to the host.
+    const storageKey = "pr-visual:v1:" + data.snapshot_id;
+    let seen = new Set(), notes = new Map(), persistent = true;
+    let saveStatus = "";
+    function restore(state) {
+      if (state?.snapshot !== data.snapshot_id || state.version !== 1 ||
+          !Array.isArray(state.seen) || !Array.isArray(state.notes) ||
+          state.seen.some(p => !paths.has(p)) ||
+          state.notes.some(pair => !Array.isArray(pair) || pair.length !== 2 ||
+            !paths.has(pair[0]) || typeof pair[1] !== "string" || pair[1].length > 8000)) {
+        throw new Error("该文件不是当前快照的笔记。");
+      }
+      seen = new Set(state.seen);
+      notes = new Map(state.notes);
+    }
+    try {
+      const previous = localStorage.getItem(storageKey);
+      if (previous) restore(JSON.parse(previous));
+    } catch { persistent = false; }
+    const notesJSON = () => JSON.stringify({version:1,snapshot:data.snapshot_id,seen:[...seen],notes:[...notes]});
+    const progressLabel = () => "已读 " + seen.size + "/" + files.length;
+    const statusLabel = () => persistent ? saveStatus : "本地存储受限，请导出笔记";
+    function progressText() {
+      return button(progressLabel(), () => go("notes"), "link personal");
+    }
+    function save() {
+      try {
+        localStorage.setItem(storageKey, notesJSON());
+        persistent = true;
+        saveStatus = "已保存在此浏览器";
+      } catch { persistent = false; }
+      root.querySelectorAll(".personal").forEach(node => { node.textContent = progressLabel(); });
+      root.querySelectorAll(".save-state").forEach(node => { node.textContent = statusLabel(); });
+    }
+    function readToggle(path) {
+      const input = el("input", "read");
+      input.type = "checkbox";
+      input.checked = seen.has(path);
+      input.title = "标记已读 " + path;
+      input.setAttribute("aria-label", input.title);
+      input.onchange = () => {
+        if (input.checked) seen.add(path); else seen.delete(path);
+        save();
+      };
+      return input;
+    }
+    function noteEditor(path, expanded) {
+      const input = el("textarea", "");
+      input.setAttribute("aria-label", path + " 的本地笔记");
+      input.placeholder = "记录需要复核的细节…";
+      input.maxLength = 8000;
+      input.value = notes.get(path) || "";
+      input.oninput = () => {
+        if (input.value) notes.set(path,input.value); else notes.delete(path);
+        save();
+      };
+      const note = el("details", "note", el("summary", "", "笔记"), input);
+      note.open = expanded || !!input.value;
+      return box("note-row",
+        box("row", el("label", "", readToggle(path), " 已读"),
+          expanded && button(path, () => openFile(path), "link path"),
+          span("spacer"), span("save-state secondary", statusLabel())), note);
+    }
+    function notesView() {
+      const input = el("input", "");
+      input.type = "file";
+      input.hidden = true;
+      input.accept = ".json,application/json";
+      const feedback = span("amber");
+      feedback.setAttribute("role", "status");
+      input.onchange = async () => {
+        const file = input.files[0];
+        if (!file) return;
+        try {
+          if (file.size > 8 * 1024 * 1024) throw new Error();
+          const incoming = JSON.parse(await file.text());
+          const original = notes;
+          const prior = seen;
+          restore(incoming);
+          // Merge rather than overwriting local edits.
+          for (const [path, note] of original) notes.set(path, note);
+          for (const path of prior) seen.add(path);
+          save();
+          draw();
+        } catch {
+          feedback.textContent = "导入失败，请选择本次快照导出的 JSON 文件（最多 8 MB）。";
+        }
+        input.value = "";
+      };
+      function download() {
+        const url = URL.createObjectURL(new Blob([notesJSON()], {type:"application/json"}));
+        const link = el("a", "");
+        link.href = url;
+        link.download = "pr-visual-notes-" + short(data.snapshot_id) + ".json";
+        link.click();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+      }
+      return box("stack", box("panel pad prose",
+        box("row", el("strong", "", "本地笔记"), span("spacer"),
+          button("导入笔记", () => input.click()), input, button("导出笔记", download)),
+        box("secondary", "笔记与已读状态仅用于当前快照。导入会合并已读文件，同一文件优先保留本地笔记。"),
+        feedback),
+        box("panel", shownFiles().map(f => noteEditor(f.path, true))));
     }
     draw();
   };

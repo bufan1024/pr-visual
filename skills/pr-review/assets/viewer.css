@@ -180,3 +180,9 @@ tr:last-child td { border-bottom:0 }
   .graph .pad { padding:12px }
   .graph .pad .spacer { display:none }
 }
+
+.read { accent-color:var(--teal); width:16px; height:16px; margin:0; cursor:pointer; vertical-align:middle }
+.note-row { padding:10px 18px; border-top:1px solid var(--edge); font-size:13px }
+.note { margin-top:5px; color:var(--teal); font-weight:600 }
+textarea { display:block; width:100%; color:var(--ink); padding:8px 10px; font-weight:400;
+  background:var(--paper); border:1px solid var(--edge); border-radius:7px; resize:vertical; margin-top:8px }

@@ -44,3 +44,7 @@ python3 -m unittest discover -s tests
 ```
 
 [审查规则](skills/pr-review/SKILL.md)说明如何采集快照、使用当前 Agent 审查，再按[数据格式](skills/pr-review/references/review-schema.md)生成报告。输入和输出默认留在本地，审查代码仍受所选 Agent 的数据处理设置约束。
+
+### 自己的审查记录
+
+可在代码页按文件标记已读、添加笔记。个人进度与 AI 的审查覆盖分开记录。浏览器存储按快照隔离，被禁用时仅保留本次会话。换浏览器、移动报告或关闭受限的内嵌视图前，先在「本地笔记」导出 JSON。导入时仅接受同一快照，保留本地已有笔记。笔记不会写入报告或发送给 Agent。
