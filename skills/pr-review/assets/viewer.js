@@ -433,6 +433,20 @@
       const filter = !route.size && group;
       const ids = new Map(visible.map((n, i) => [n.id, "n" + i]));
       const subEdges = edges.filter(e => show(e) && ids.has(e.from) && ids.has(e.to));
+      let ambiguous = false;
+      function pathEdges(order, choices, excluded) {
+        const used = new Set();
+        for (let i = 1; i < order.length; i++) {
+          const key = choices?.[i - 1];
+          const matches = subEdges.filter(e => e.from === order[i-1] && e.to === order[i] &&
+            e.status !== excluded && (key == null || e.id === key));
+          if (matches.length === 1) used.add(matches[0]);
+          else ambiguous = true;
+        }
+        return used;
+      }
+      const oldEdges = pathEdges(before, s?.before_edges, "added");
+      const newEdges = pathEdges(after, s?.after_edges, "removed");
       const nodeName = id => nodes.find(n => n.id === id)?.label || id;
       const marked = n => (!route.size || route.has(n.id)) &&
         (!filter || changes.some(c => c.module === group.id && c.id === n.change));
@@ -504,6 +518,7 @@
           button((i ? "→ " : "") + nodeName(id), () => choose(id), "link")));
       const panel = box("panel graph" + (compact ? " compact" : ""),
         toolbar, strip, path("改前", before), path("改后", after),
+        ambiguous && box("notice", "此路径存在多个同起终点的分支，旧报告未指明条件，已省略该段高亮。"),
         box("graph-grid", area, box("node-panel", picker, detail)), readable);
       afterDraw = () => {
         if (!window.cytoscape) {
@@ -519,11 +534,11 @@
           return {data:{id:ids.get(n.id), nodeId:n.id, title:title + risk},
             classes:[n.status, marked(n) ? "" : "muted"].join(" ")};
         });
-        const traversed = (order,e) => order.some((id,i) => id === e.from && order[i+1] === e.to);
         for (const e of subEdges) {
-          const active = route.size && (traversed(before,e) || traversed(after,e));
+          const oldPath = oldEdges.has(e), newPath = newEdges.has(e);
+          const routeStyle = oldPath && newPath ? "route" : oldPath ? "route-before" : newPath ? "route-after" : "muted";
           elements.push({data:{source:ids.get(e.from),target:ids.get(e.to),title:e.label || ""},
-            classes:[e.status,e.inferred ? "inferred" : "",route.size ? active ? "route" : "muted" : ""].join(" ")});
+            classes:[e.status,e.inferred ? "inferred" : "",route.size ? routeStyle : ""].join(" ")});
         }
         const theme = [
           ["node",{shape:"round-rectangle",width:124,height:56,label:"data(title)",color:color("ink"),
@@ -541,7 +556,8 @@
             ["edge." + status, {"line-color":color(ink),"target-arrow-color":color(ink)}]);
         }
         theme.push(["edge.inferred",{"line-style":"dashed"}],
-          ["edge.route",{width:3.5,"line-color":color("teal"),"target-arrow-color":color("teal")}],
+          ["edge.route, edge.route-after",{width:3.5,"line-color":color("teal"),"target-arrow-color":color("teal")}],
+          ["edge.route-before",{width:3.5,"line-color":color("red"),"target-arrow-color":color("red")}],
           [".muted",{opacity:.33}],["node:selected",{"border-color":color("teal"),"border-width":4,opacity:1}]);
         cy = window.cytoscape({container:canvas, elements, boxSelectionEnabled:false,
           layout:{name:"preset"}, minZoom:.05, maxZoom:2.6, userZoomingEnabled:!compact,

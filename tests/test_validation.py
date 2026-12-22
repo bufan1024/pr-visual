@@ -152,6 +152,29 @@ class ReviewTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 validate(self.data)
 
+    def test_new_graph_requires_evidence_and_disambiguates_parallel_edges(self):
+        graph = self.data["graph"]
+        guard = next(n for n in graph["nodes"] if n["id"] == "guard")
+        change = guard.pop("change")
+        validate(self.data)  # existing v2 reports remain readable
+        with self.assertRaisesRegex(ValueError, "changed node"):
+            validate(self.data, building=True)
+        guard["change"] = change
+        edge = next(e for e in graph["edges"] if e["from"] == "guard" and e["to"] == "ok")
+        edge["id"] = "duplicate"
+        graph["edges"].append({**edge, "id": "alternate"})
+        validate(self.data)
+        with self.assertRaisesRegex(ValueError, "ambiguous after"):
+            validate(self.data, building=True)
+        for s in self.data["scenarios"]:
+            path = s["after_path"]
+            if path[-2:] == ["guard", "ok"]:
+                s["after_edges"] = [None] * (len(path) - 2) + ["duplicate"]
+        validate(self.data, building=True)
+        self.data["scenarios"][1]["after_edges"][0] = "alternate"
+        with self.assertRaisesRegex(ValueError, "edge does not match"):
+            validate(self.data)
+
     def test_independent_check_requires_scope(self):
         peer = dict(status="partial", summary="Only handler.go, caller unavailable")
         self.data["coverage"]["peer"] = peer
