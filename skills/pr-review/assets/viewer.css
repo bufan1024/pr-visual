@@ -63,6 +63,15 @@ h2 { padding:13px 18px; font-size:15px; line-height:1.45; display:flex; gap:9px;
 .stats strong { display:block; font:600 21px/1.5 var(--mono); width:max-content }
 progress { width:100%; max-width:88px; height:5px; display:block; margin-top:6px; accent-color:var(--teal) }
 .coverage { margin:-4px 2px 3px }
+.review-coverage summary { padding:12px 18px; font-weight:600 }
+.review-coverage summary:hover { background:var(--wash) }
+.review-coverage .metrics { display:inline-grid; margin-left:18px; gap:5px 18px; grid-template-columns:repeat(4,auto);
+  font-size:13px; font-weight:400; color:var(--dim) }
+.review-coverage .measure strong { font-family:var(--mono) }
+.review-coverage .row { margin-top:5px }
+@media(max-width:760px) {
+  .review-coverage .metrics { display:grid; grid-template-columns:1fr 1fr; margin:5px 0 0 }
+}
 .check { padding:12px 14px; background:var(--wash); border-radius:7px }
 .check p { margin-top:5px }
 .locations summary { font-size:13px }

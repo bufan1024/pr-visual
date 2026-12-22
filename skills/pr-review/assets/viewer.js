@@ -160,6 +160,33 @@
           span("file-count", list(m.files).length + " 个文件")
         ], group === m, () => changeModule(group === m ? "" : m.id), "module")));
     }
+    function coverageDetail(batch, cases) {
+      const reviewedText = batch.filter(f => reviewed.has(f.path) && (f.additions || f.deletions));
+      const anchored = new Set(changes.flatMap(c => c.anchors.map(a => a.file)));
+      const scoped = changes.filter(c => !group || c.module === group.id);
+      const linked = new Set(cases.flatMap(s => s.changes));
+      const metrics = span("metrics");
+      const gaps = [];
+      function metric(name, items, covered, reason, locate) {
+        const missing = items.filter(item => !covered(item));
+        const count = items.length ? (items.length - missing.length) + "/" + items.length : "—";
+        metrics.append(span("measure", name, " ", el("strong", missing.length ? "amber" : "", count)));
+        if (missing.length) gaps.push(box("file", el("strong", "", reason + " · " + missing.length),
+          box("row", missing.map(locate))));
+      }
+      metric("文件已审", batch, f => reviewed.has(f.path), "未检查的文件",
+        f => button(f.path + " · " + skipped.get(f.path), () => openFile(f.path), "link path"));
+      metric("关联行为", reviewedText, f => anchored.has(f.path), "已审文本文件未关联行为",
+        f => button(f.path, () => openFile(f.path), "link path"));
+      metric("关联场景", scoped, c => linked.has(c.id), "行为变更没有场景",
+        c => button(c.title, () => openFile(c.anchors[0].file, c.anchors[0]), "link"));
+      metric("执行记录", cases, s => checks.has(s.check_id), "场景没有测试或 CI 记录",
+        s => button(s.title + " · " + verification(s), () => showScenario(s), "link"));
+      return el("details", "panel review-coverage", el("summary", "", "审查覆盖", metrics),
+        box("file secondary", "四项分别按当前范围的文件、已审且有增删行的文件、行为变更、场景计数。"
+          + "只统计报告列出的内容，同一场景计一次。静态分析不计入执行记录，— 表示没有适用项。"),
+        gaps);
+    }
     function fileRow(file) {
       const reason = skipped.get(file.path);
       const status = reason || !reviewed.has(file.path) ? "未覆盖" : "AI 已审";
@@ -229,6 +256,7 @@
         priority.length > 0 && box("panel", heading("优先关注", priority.length),
           priority.slice(0, 3).map(f => riskLink(f)),
           priority.length > 3 && button("查看全部问题 →", () => { origin = severity = ""; go("findings"); }, "module link")),
+        coverageDetail(batch, cases),
         box("coverage", span("eyebrow", "验证"), coverage.tests || "未提供测试结果"),
         coverage.peer && box("coverage", span("eyebrow", "独立复核"),
           span("kind", {completed:"已完成",partial:"部分完成",unavailable:"未执行"}[coverage.peer.status]),
