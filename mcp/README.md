@@ -30,7 +30,7 @@
 
 ## 选中与追问
 
-在 Codex 聊天中打开报告，默认工具 `show_review` 请求内嵌展示，需要展开时可指定 `show_review_expanded`。两种视图使用相同的页面和发送逻辑，实际展示方式由宿主决定。有流程图的报告会直接打开「业务流程」。选择节点，点击「追问 Agent」，核对或修改问题，再点击「发送到当前聊天」。消息包含节点 ID、对比模式、适用场景和报告快照，并附上节点名称、行为摘要及可验证的行号。未关联变更的节点也能提问。
+在 Codex 聊天中打开报告，默认工具 `show_review` 请求内嵌展示，需要展开时可指定 `show_review_expanded`。两种视图使用相同的页面和发送逻辑，实际展示方式由宿主决定。报告与离线 HTML 都从「概览」开始。从场景进入流程图时，节点追问只附上该场景涉及的问题。选择节点，点击「追问 Agent」，核对或修改问题，再点击「发送到当前聊天」。消息包含节点 ID、对比模式、适用场景和报告快照，并附上节点名称、行为摘要及可验证的行号。未关联变更的节点也能提问。
 
 点击问题时，支持 `ui/update-model-context` 的宿主会收到报告 ID、版本、选区 ID 和对应文件行号。选中不会自动发消息。主动追问时才使用 `ui/message` 发起只读复核，消息附带相同的定位数据。宿主声明 [OpenAI 消息扩展](https://github.com/openai/mcp-extensions/blob/main/docs/spec.md#prompt-target-and-send-behavior) 时，追问会显式指定 `target: "active"` 和 `send: true`。仅当宿主没有声明 MCP 消息能力且提供了 `window.openai.sendFollowUpMessage` 时，追问才走这个兼容接口。一次确认只走一种方式。宿主接受消息后在同一聊天查看回答。若未收到回执，请先检查对话，组件不会自动重发。独立 HTML 没有聊天连接，只能复制请求。更新页面后请换新的 UI resource URI，以免宿主缓存旧桥接代码。
 
