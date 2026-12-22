@@ -63,6 +63,15 @@ h2 { padding:13px 18px; font-size:15px; line-height:1.45; display:flex; gap:9px;
 .stats strong { display:block; font:600 21px/1.5 var(--mono); width:max-content }
 progress { width:100%; max-width:88px; height:5px; display:block; margin-top:6px; accent-color:var(--teal) }
 .coverage { margin:-4px 2px 3px }
+.check { padding:12px 14px; background:var(--wash); border-radius:7px }
+.check p { margin-top:5px }
+.locations summary { font-size:13px }
+select[aria-label="切换场景"] { font-size:16px; font-weight:650 }
+.tests > summary, .delta > summary { padding:13px 18px; font-weight:600 }
+.tests > summary .count { margin-left:10px }
+.delta { border-bottom:1px solid var(--edge); scroll-margin:12px }
+.delta > summary:hover, .tests > summary:hover { background:var(--wash) }
+.delta .code { max-height:65vh }
 .columns { display:flex; gap:16px; align-items:flex-start }
 .columns > :not(.wide) { flex:0 0 30% }
 .wide { flex:1; min-width:0 }

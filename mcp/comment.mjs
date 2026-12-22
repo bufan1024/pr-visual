@@ -11,6 +11,10 @@ export function prepareComment(review, findingId) {
   if (finding?.origin !== 'introduced' || !['static', 'reproduced', 'ci'].includes(finding.verification)) {
     throw new Error('Select a verified finding introduced by this PR.');
   }
+  if (finding.verification !== 'static' && !review.coverage?.checks?.some(c =>
+    c.id === finding.check_id && c.revision === head)) {
+    throw new Error('Regenerate the report with the matching test or CI record.');
+  }
   const { file, side, line } = finding.anchor;
   const entry = review.files.find(f => f.path === file);
   const kind = side === 'new' ? 'add' : 'del';

@@ -15,7 +15,9 @@ Write one JSON object. The renderer supplies revision and source data from the s
   "findings": [{"id":"retry", "change":"dedup", "title":"重试无法回收", "severity":"P1",
     "origin":"introduced", "verification":"static", "summary":"首个请求失败后会误报成功。",
     "anchor":{"file":"refund.go","side":"new","line":19},
-    "evidence":["旧逻辑会重新调用回收服务。","先写事件 ID，再回收。","已核对错误出口，返回前没有清理标记。"],
+    "comparison":{"baseline":"旧版第 19 行在重试时重新调用回收服务。",
+      "head":"新版第 19 行先写事件 ID，重试会在第 20 行直接返回成功。",
+      "countercheck":"已核对第 22–24 行的错误出口，返回前没有清理标记。"},
     "suggested_fix":"将去重和回收放入同一事务，测试失败后重试。"}],
   "scenarios": [{"id":"fail", "title":"首次失败", "input":"相同 ID 二次投递", "before":"再次执行",
     "after":"跳过", "verification":"static", "changes":["dedup"], "findings":["retry"]}]
@@ -26,9 +28,23 @@ Write one JSON object. The renderer supplies revision and source data from the s
 - Group every snapshot path exactly once under modules. Independently partition paths into `reviewed` and `skipped` entries of the form `{"file":"logo.png","reason":"binary"}`. Items marked `unavailable` must be skipped. Renames with no hunks can still be accounted for.
 - Use the path from the snapshot on both sides. Anchor to positive old or new line numbers present in the patch. Use additional anchors to show other evidence. Describe unmodified callers outside the patch in prose with file and line references.
 - Every finding belongs to one change. P0 denotes critical widespread loss/outage, P1 a reachable broken flow, P2 a limited edge case and P3 maintenance debt. Use `introduced`, `existing`, `uncertain` or `dismissed`. Introduced issues require a changed line and a comparison.
-- Verification means `static` for source reasoning, `reproduced` for an executed test, `ci` for a matching CI run, or `unverified` when evidence is incomplete. Include actual test names or run IDs for executed checks.
+- Every finding needs a non-empty `evidence` array of strings or a `comparison`. For P0/P1 findings with `origin: "introduced"`, supply `comparison` with distinct `baseline`, `head` and `countercheck` observations. The builder copies them into the report's evidence list. Include a concrete reason the suspected regression might be safe and what happened when you checked it.
 - Empty findings are valid. Use `[]` also for changes or scenarios with no meaningful code. Never imply that every file was reviewed if any were skipped.
-- High severity introduced findings need three separate evidence entries for baseline, head and the counterexample check. Validation enforces distinct entries. Their truth still depends on review.
+
+## Record verification
+
+Use `verification: "static"` for source reasoning and `"unverified"` for incomplete evidence. Leave out `check_id` in both cases. Keep the human-readable `coverage.tests` summary.
+
+For an executed test (`"reproduced"`) or matching CI run (`"ci"`), add a record to `coverage.checks`. Reference its `id` using `check_id` on each finding or scenario the result supports. Use the exact full `revision.head` from the snapshot, or the `snapshot_id` for working tree reviews. Example records for two different checks follow.
+
+```json
+[
+  {"id":"retry-local","revision":"<full head SHA>","test":"TestRefundRetry","result":"首次失败后，重试没有调用回收服务。"},
+  {"id":"parallel-ci","revision":"<full head SHA>","run_id":"19542","result":"并发投递测试通过，只执行一次回收。"}
+]
+```
+
+Use exactly one of `test` or `run_id`, both expressed as strings. Record the observed outcome and any limits of the fixture. Only claim results you checked directly. Validation checks the reference and revision, but cannot verify that a test ran or that the interpretation is correct.
 
 ## Compare paths
 

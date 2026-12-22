@@ -61,6 +61,17 @@ test('stdio serves one trusted app and a validated refund report', async t => {
     assert.deepEqual(item.evidence, finding.evidence);
     assert.deepEqual(JSON.parse(response.content[0].text), item);
     assert.equal(response._meta, undefined);
+    const legacy = structuredClone(source);
+    legacy.findings[0].verification = 'reproduced';
+    writeFileSync(join(dir, 'legacy.json'), JSON.stringify(legacy));
+    assert.equal((await evidence({ report_id: 'legacy' })).structuredContent.verification, 'unverified');
+    legacy.findings[0].check_id = 'retry-test';
+    legacy.coverage.checks = [{ id: 'retry-test', test: 'TestRetry', revision: source.revision.head,
+      result: 'Retry skipped', extra: 'never forward' }];
+    writeFileSync(join(dir, 'checked.json'), JSON.stringify(legacy));
+    const checked = (await evidence({ report_id: 'checked' })).structuredContent;
+    assert.equal(checked.verification, 'reproduced');
+    assert.deepEqual(checked.check, { test: 'TestRetry', result: 'Retry skipped', revision: source.revision.head });
     for (const overrides of [{ snapshot: '0'.repeat(64) }, { finding_id: 'missing' }, { report_id: '../refund' }]) {
       const error = await evidence(overrides);
       assert.equal(error.isError, true);

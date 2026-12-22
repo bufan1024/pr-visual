@@ -26,7 +26,7 @@ const modes = ['inline', 'fullscreen'];
 for (const mode of modes) {
   const expanded = mode === 'fullscreen';
   const name = expanded ? 'show_review_expanded' : 'show_review';
-  const resourceUri = 'ui://pr-visual/review-v6-' + mode + '.html';
+  const resourceUri = 'ui://pr-visual/review-v7-' + mode + '.html';
   registerAppResource(server, name, resourceUri, {}, async () => ({
     contents: [{
       uri: resourceUri, mimeType: RESOURCE_MIME_TYPE, text: html ??= application(),
@@ -85,8 +85,13 @@ function evidenceFor(review, finding_id) {
     if (value.length > limit) truncated = true;
     return value.slice(0, limit).toWellFormed().replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, ' ');
   }
+  const record = review.coverage.checks?.find(c => c.id === finding.check_id);
+  const missing = ['reproduced', 'ci'].includes(finding.verification) && !record;
   return {
-    finding_id, severity: finding.severity, origin: finding.origin, verification: finding.verification,
+    finding_id, severity: finding.severity, origin: finding.origin,
+    verification: missing ? 'unverified' : finding.verification,
+    ...(record && { check: { revision: record.revision, result: excerpt(record.result, 500),
+      ...(record.test ? { test: excerpt(record.test, 200) } : { run_id: excerpt(record.run_id, 200) }) } }),
     title: excerpt(finding.title, 200), summary: excerpt(finding.summary, 1000),
     evidence: finding.evidence.slice(0, 8).map(item => excerpt(item, 500)),
     anchor: { file, side, line, end_line }, truncated,

@@ -8,6 +8,8 @@ from incremental import validate_delta
 from collect_diff import parse_rows, snapshot
 
 VERIFICATION = {"static", "reproduced", "ci", "unverified"}
+CHECK_KEY = {"reproduced": "test", "ci": "run_id"}
+COMPARISON = ("baseline", "head", "countercheck")
 ORIGIN = {"introduced", "existing", "uncertain", "dismissed"}
 SHA = re.compile(r"[a-f0-9]{40}(?:[a-f0-9]{24})?")
 ANALYSIS = {"title", "summary", "coverage", "modules", "changes", "findings", "snapshot_id", "scenarios", "graph"}
@@ -34,10 +36,10 @@ def fields(d, *keys):
         text(d.get(k))
 
 
-def index(items):
+def index(items, required=("title",)):
     result = {}
     for d in array(items):
-        fields(d, "id", "title")
+        fields(d, "id", *required)
         key = d["id"]
         check(re.fullmatch(r"[A-Za-z][A-Za-z0-9_.-]{0,79}", key) and
               key not in {"prototype", "constructor"} and key not in result, "invalid/duplicate id: " + key)
@@ -83,12 +85,30 @@ def inventory(data):
     return files, positions
 
 
-def validate(data):
+def validate(data, *, building=False):
     check(data["version"] == 2, "expected PR Visual v2")
     fields(data, "title", "summary", "snapshot_id")
     files, positions = inventory(data)
     coverage = data["coverage"]
     fields(coverage, "tests")
+    checks = index(coverage.get("checks", []), required=("revision", "result"))
+    rev = data["revision"]
+    expected = data["snapshot_id"] if rev.get("worktree") else rev["head"]
+    for record in checks.values():
+        check(record["revision"] == expected, "check revision does not match reviewed version")
+        check(("test" in record) != ("run_id" in record), "check requires exactly one test or run_id")
+        text(record["test"] if "test" in record else record["run_id"])
+
+    def verification(item):
+        method = item["verification"]
+        check(method in VERIFICATION, "invalid evidence status")
+        # Allow older v2 reports to open. New claims must name a matching execution record.
+        if "check_id" not in item:
+            check(not building or method not in CHECK_KEY, f"{method} requires a check_id")
+            return
+        record = checks.get(text(item["check_id"]))
+        check(record and CHECK_KEY.get(method) in record, f"unknown or incompatible check_id for {method}")
+
     if "peer" in coverage:
         peer = coverage["peer"]
         fields(peer, "status", "summary")
@@ -134,20 +154,27 @@ def validate(data):
         fields(finding, "summary", "suggested_fix", "change")
         check(finding["change"] in changes, "unknown change")
         check(finding["severity"] in {"P0", "P1", "P2", "P3"}, "invalid priority")
-        check(finding["verification"] in VERIFICATION and finding["origin"] in ORIGIN, "invalid evidence status")
+        check(finding["origin"] in ORIGIN, "invalid origin")
+        verification(finding)
         check(array(finding["evidence"]) and all(text(x) for x in finding["evidence"]), "missing evidence")
+        if "comparison" in finding:
+            comparison = finding["comparison"]
+            fields(comparison, *COMPARISON)
+            check(len({comparison[k].strip() for k in COMPARISON}) == 3,
+                  "comparison needs distinct baseline, head and countercheck")
         if "prompt" in finding:
             text(finding["prompt"])
         kind = anchor(finding["anchor"])
         if finding["origin"] == "introduced":
             if finding["severity"] in {"P0", "P1"}:
+                check(not building or "comparison" in finding, "P0/P1 regression requires a comparison")
                 check(len(set(finding["evidence"])) >= 3, "include baseline, head and countercheck evidence")
             check(kind in {"add", "del"} and finding["verification"] != "unverified",
                   "new regressions require a changed line and verification")
     scenarios = index(data.get("scenarios", []))
     for item in scenarios.values():
         fields(item, "input", "before", "after")
-        check(item["verification"] in VERIFICATION, "unknown scenario evidence")
+        verification(item)
         check(all(c in changes for c in array(item["changes"])), "unknown scenario change")
         for key in array(item["findings"]):
             check(key in findings and findings[key]["change"] in item["changes"],
@@ -200,4 +227,12 @@ def assemble(snap, analysis):
     check(not unexpected, f"unexpected analysis fields: {unexpected}")
     check(analysis.get("snapshot_id") == snap["snapshot_id"], "analysis belongs to another snapshot")
     data = {**snap, "original_title": snap["title"], **analysis, "version": 2}
-    return validate(data)
+    # Keep the v2 evidence list available to existing readers and supplement.
+    data["findings"] = array(data["findings"]).copy()
+    for i, finding in enumerate(data["findings"]):
+        if isinstance(finding, dict) and "comparison" in finding:
+            fields(finding["comparison"], *COMPARISON)
+            roles = [finding["comparison"][k] for k in COMPARISON]
+            extra = [s for s in array(finding.get("evidence", [])) if s not in roles]
+            data["findings"][i] = {**finding, "evidence": roles + extra}
+    return validate(data, building=True)
