@@ -459,10 +459,10 @@
       const related = row => [...(byLine.get("old" + row.old) || []), ...(byLine.get("new" + row.new) || [])];
       const marked = row => focus && row[focus.side] != null &&
         row[focus.side] >= focus.line && row[focus.side] <= (focus.end_line || focus.line);
-      const visible = new Set();
+      const visible = new Uint8Array(rows.length);
       rows.forEach((row, i) => {
         if (row.kind !== "context" || marked(row) || related(row).length) {
-          for (let j = i - 3; j <= i + 3; j++) visible.add(j);
+          visible.fill(1, Math.max(0, i-3), i+4);
         }
       });
       let target;
@@ -473,27 +473,97 @@
         if (!target && marked(row)) target = node;
         return node;
       }
+      // Reserve space only for fixed-height code runs. Fold and finding buttons
+      // retain their actual height and place in keyboard navigation.
+      const virtual = rows.length > 800;
+      const blocks = new Map(), mounted = new Set();
+      const firstMarked = focus ? rows.findIndex(marked) : -1;
+      function paint(block) {
+        if (mounted.has(block)) return;
+        const [start, end] = blocks.get(block);
+        const lines = document.createDocumentFragment();
+        for (let i = start; i < end; i++) lines.append(line(rows[i]));
+        block.append(lines);
+        mounted.add(block);
+      }
+      function appendRange(parent, start, end) {
+        if (!virtual) {
+          for (let i = start; i < end; i++) parent.append(line(rows[i]));
+          return;
+        }
+        for (let i = start; i < end; i += 80) {
+          const stop = Math.min(i + 80, end);
+          const block = box("diff-block");
+          block.style.height = "calc(" + (stop-i) + " * var(--row-height))";
+          blocks.set(block, [i, stop]);
+          if (!i || (firstMarked >= i && firstMarked < stop)) paint(block);
+          parent.append(block);
+        }
+      }
+      function refresh() {
+        if (!code.isConnected) return;
+        // Overscan also covers a resize up to the CSS viewport height cap.
+        const min = code.scrollTop - 400, max = code.scrollTop + 900 + 400;
+        const children = code.children;
+        let lo = 0, hi = children.length;
+        while (lo < hi) {
+          const mid = (lo + hi) >>> 1;
+          const child = children[mid];
+          if (child.offsetTop + child.offsetHeight < min) lo = mid + 1;
+          else hi = mid;
+        }
+        const keep = new Set();
+        for (let i = lo; i < children.length && children[i].offsetTop < max; i++) {
+          if (blocks.has(children[i])) keep.add(children[i]);
+        }
+        for (const block of mounted) {
+          if (keep.has(block) || block.contains(document.activeElement)) continue;
+          block.replaceChildren();
+          mounted.delete(block);
+        }
+        keep.forEach(paint);
+      }
+      let start = 0;
       for (let i = 0; i < rows.length;) {
-        if (visible.has(i)) {
-          const row = rows[i++];
-          code.append(line(row));
-          for (const f of related(row)) code.append(riskLink(f));
+        if (visible[i]) {
+          const issues = related(rows[i++]);
+          if (!issues.length) continue;
+          appendRange(code, start, i);
+          start = i;
+          for (const f of issues) code.append(riskLink(f));
         } else {
-          const start = i;
-          while (i < rows.length && !visible.has(i)) i++;
-          const omitted = rows.slice(start, i);
-          const expand = button("展开 " + omitted.length + " 行上下文", () => {
+          appendRange(code, start, i);
+          const gap = i;
+          while (i < rows.length && !visible[i]) i++;
+          const end = i;
+          start = i;
+          const expand = button("展开 " + (end-gap) + " 行上下文", () => {
             const fragment = document.createDocumentFragment();
-            for (const row of omitted) fragment.append(line(row));
+            appendRange(fragment, gap, end);
+            if (virtual) paint(fragment.firstChild);
+            const first = virtual ? fragment.firstChild.firstChild : fragment.firstChild;
             expand.replaceWith(fragment);
+            first.tabIndex = -1;
+            first.focus({preventScroll:true});
+            if (virtual) refresh();
           }, "expand");
           code.append(expand);
         }
+      }
+      appendRange(code, start, rows.length);
+      if (virtual) {
+        code.classList.add("virtual");
+        code.tabIndex = 0;
+        code.setAttribute("role", "region");
+        code.setAttribute("aria-label", "长代码差异，可用翻页键滚动");
+        code.onscroll = refresh;
+        if (!target || delta) requestAnimationFrame(refresh);
       }
       if (target && !delta) afterDraw = () => requestAnimationFrame(() => {
         target.tabIndex = -1;
         target.focus({preventScroll:true});
         target.scrollIntoView({block:"center"});
+        if (virtual) refresh();
       });
       return code;
     }
