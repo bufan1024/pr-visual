@@ -68,7 +68,7 @@ codex mcp add pr-visual -- node "$PWD/mcp/server.mjs" --reports-dir "$HOME/.pr-v
 
 在新会话中输入「用 PR Visual 打开 refund 审查报告」。支持 MCP Apps 的宿主可内嵌交互图。不支持内嵌的客户端会收到摘要，可继续用 HTML。
 
-生成新报告时，可说「用 $pr-review 审查这个 PR，报告保存为 ~/.pr-visual/reports/pr42.json，完成后用 show_review 打开 pr42」。只把允许当前宿主读取的报告放进专用目录。文件名、大小限制和其他客户端的配置见 [MCP 接入说明](mcp/README.md)。
+生成新报告时，可说「用 $pr-review 审查这个 PR，报告保存为 ~/.pr-visual/reports/pr42.json，完成后用 show_review 打开 pr42」。只把允许当前宿主读取的报告放进专用目录。报告超过 16 MiB 时先尝试紧凑保存，仍超限时请打开离线 HTML。文件名、大小限制和其他客户端的配置见 [MCP 接入说明](mcp/README.md)。
 
 ```sh
 npm --prefix mcp test

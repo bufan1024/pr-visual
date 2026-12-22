@@ -27,7 +27,10 @@ export function readReview(dir, id) {
   const fd = openSync(join(dir, id + '.json'), constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
   try {
     const stat = fstatSync(fd);
-    if (!stat.isFile() || stat.nlink !== 1 || stat.size > maxBytes) throw new Error('Invalid report file');
+    if (!stat.isFile() || stat.nlink !== 1) throw new Error('Invalid report file');
+    if (stat.size > maxBytes) {
+      throw Object.assign(new Error('Report exceeds 16 MiB. Open the local HTML.'), { code: 'REPORT_TOO_LARGE' });
+    }
     const report = JSON.parse(viewer(['export', '--input', '-'], readFileSync(fd)));
     if (report.version !== 2 || !report.revision?.head || !Array.isArray(report.findings))
       throw new Error('Expected a validated v2 review');

@@ -62,7 +62,10 @@ async function showReview({ report_id }) {
       // Keep source rows out of the ordinary text / structured model response.
       _meta: { review },
     };
-  } catch {
+  } catch (error) {
+    if (error.code === 'REPORT_TOO_LARGE') {
+      return { isError: true, content: [{ type: 'text', text: '报告超过 16 MiB，请打开同名离线 HTML。' }] };
+    }
     return { isError: true, content: [{ type: 'text', text: 'Report unavailable. Check the ID and validate the v2 report locally.' }] };
   }
 }

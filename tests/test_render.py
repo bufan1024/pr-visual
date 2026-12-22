@@ -4,16 +4,34 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from contextlib import redirect_stderr, redirect_stdout
+from io import StringIO
 from pathlib import Path
+from unittest.mock import patch
 
 from test_validation import fixture, ROOT
 from validate_review import ANALYSIS
-from review import shell
+from review import save_report, shell
 
 CLI = [sys.executable, "-I", str(ROOT / "skills/pr-review/scripts/review.py")]
 
 
 class RenderTest(unittest.TestCase):
+    def test_large_reports_compact_before_falling_back_to_html(self):
+        data = fixture()
+        limit = len(json.dumps(data, ensure_ascii=False, separators=(",", ":")).encode()) + 1
+        with tempfile.TemporaryDirectory() as tmp, redirect_stdout(StringIO()), redirect_stderr(StringIO()) as err:
+            target = Path(tmp) / "report.json"
+            with patch("review.MCP_LIMIT", limit):
+                save_report(target, data)
+            self.assertEqual(target.stat().st_size, limit)
+            self.assertEqual(json.loads(target.read_bytes()), data)
+            self.assertEqual(err.getvalue(), "")
+            with patch("review.MCP_LIMIT", limit - 1):
+                save_report(Path(tmp) / "large.json", data)
+            self.assertIn("16 MiB", err.getvalue())
+            self.assertTrue((Path(tmp) / "large.html").is_file())
+
     def test_isolated_cli(self):
         data = fixture()
         analysis = {k: data[k] for k in ANALYSIS if k in data}

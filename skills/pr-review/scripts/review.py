@@ -14,6 +14,7 @@ sys.path.insert(0, str(HERE))
 from validate_review import assemble, validate
 
 ASSETS = HERE.parent / "assets"
+MCP_LIMIT = 16 * 1024 * 1024  # mcp/reports.mjs
 
 
 def shell(data=None):
@@ -77,7 +78,13 @@ def save_report(output, data):
     if output.suffix != ".json" or output.with_suffix(".html").exists():
         raise ValueError("choose a new .json path and leave the matching .html free")
     html = shell(validate(data))
-    save(output, json.dumps(data, ensure_ascii=False, indent=2, allow_nan=False) + "\n")
+    payload = json.dumps(data, ensure_ascii=False, indent=2, allow_nan=False) + "\n"
+    if len(payload.encode()) > MCP_LIMIT:
+        payload = json.dumps(data, ensure_ascii=False, separators=(",", ":"), allow_nan=False) + "\n"
+        size = len(payload.encode())
+        if size > MCP_LIMIT:
+            print(f"报告为 {size:,} 字节，超过 MCP 的 16 MiB 限制。请打开下方离线 HTML。", file=sys.stderr)
+    save(output, payload)
     save(output.with_suffix(".html"), html)
 
 
@@ -133,7 +140,7 @@ def main():
         else:
             data = validate(read(opts.input))
             if opts.action == "export":
-                print(json.dumps(data, ensure_ascii=False, allow_nan=False))
+                print(json.dumps(data, ensure_ascii=False, allow_nan=False, separators=(",", ":")))
             else:
                 save(opts.output, shell(data))
     except (subprocess.CalledProcessError, ValueError, TypeError, KeyError, OSError, AttributeError) as exc:
