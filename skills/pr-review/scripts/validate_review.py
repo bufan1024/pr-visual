@@ -88,6 +88,10 @@ def validate(data):
     files, positions = inventory(data)
     coverage = data["coverage"]
     fields(coverage, "tests")
+    if "peer" in coverage:
+        peer = coverage["peer"]
+        fields(peer, "status", "summary")
+        check(peer["status"] in {"completed", "partial", "unavailable"}, "invalid independent review status")
     reviewed = array(coverage["reviewed"])
     skipped = []
     for item in array(coverage["skipped"]):

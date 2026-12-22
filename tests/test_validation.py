@@ -86,3 +86,14 @@ class ReviewTest(unittest.TestCase):
             self.data["impact"] = [{**row, **invalid}]
             with self.assertRaises(ValueError):
                 validate(self.data)
+
+    def test_independent_check_requires_scope(self):
+        peer = dict(status="partial", summary="Only handler.go, caller unavailable")
+        self.data["coverage"]["peer"] = peer
+        validate(self.data)
+        peer.update(status="self")
+        with self.assertRaises(ValueError):
+            validate(self.data)
+        peer.update(status="completed", summary="")
+        with self.assertRaises(ValueError):
+            validate(self.data)
