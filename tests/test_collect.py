@@ -54,3 +54,11 @@ class SnapshotTest(unittest.TestCase):
         self.assertEqual(rows[-1]["new"], 43)
         with self.assertRaises(ValueError):
             parse_rows("@@ -4,3 +4,3 @@\n one\n")
+
+    def test_impact_requires_current_worktree(self):
+        from review import add_callers
+        (self.root / "file 你好").write_text("just edited")
+        data = local(self.root)
+        (self.root / "file 你好").write_text("another edit")
+        with self.assertRaisesRegex(ValueError, "working tree changed"):
+            add_callers(data, self.root)
