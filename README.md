@@ -31,6 +31,12 @@ codex plugin add pr-visual@pr-visual-local
 
 在新会话中选择 PR Visual 的 `$pr-review`，附上 PR 链接、目标分支或“只看当前工作区”。支持 Agent Skills 的其他工具也可以直接加载 [skills/pr-review](skills/pr-review)。审查默认只读。未提交模式不含未跟踪文件，除非主动选择。
 
+### 核对 PR 目标
+
+概览中的「PR 意图与验收」分开展示作者描述、提交摘要、关联 Issue 和 AI 的判断。点击对应场景可核对判断依据。来源文字按采集时的内容保存，Issue 后续更新不会改写报告。
+
+GitHub 快照最多保留 4,096 字符正文、10 条提交摘要，以及正文中用 Fixes、Closes、Resolves 或 Related to 明确关联的 3 个同仓 Issue。报告不会自动打开正文中的链接或继续查询 Issue 中的引用。采集器会隐藏常见凭证格式，分享前仍需检查源码和说明文字。
+
 ### 试用虚构的退款案例
 
 ```sh

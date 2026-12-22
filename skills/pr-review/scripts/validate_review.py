@@ -4,6 +4,8 @@ from __future__ import annotations
 import re
 from pathlib import PurePosixPath
 
+from pr_context import BODY_LIMIT, COMMIT_LIMIT, ISSUE_LIMIT
+
 from incremental import validate_delta
 from source_refs import bind_sources, validate_sources
 from collect_diff import parse_rows, snapshot
@@ -13,7 +15,7 @@ CHECK_KEY = {"reproduced": "test", "ci": "run_id"}
 COMPARISON = ("baseline", "head", "countercheck")
 ORIGIN = {"introduced", "existing", "uncertain", "dismissed"}
 SHA = re.compile(r"[a-f0-9]{40}(?:[a-f0-9]{24})?")
-ANALYSIS = {"title", "summary", "coverage", "modules", "changes", "findings", "snapshot_id", "scenarios", "graph"}
+ANALYSIS = {"title", "summary", "coverage", "modules", "changes", "findings", "snapshot_id", "scenarios", "graph", "acceptance"}
 
 
 def check(ok, msg):
@@ -46,6 +48,33 @@ def index(items, required=("title",)):
               key not in {"prototype", "constructor"} and key not in result, "invalid/duplicate id: " + key)
         result[key] = d
     return result
+
+
+def validate_context(context):
+    def bounded(value, limit):
+        check(isinstance(value, str) and len(value) <= limit, "invalid PR context text")
+
+    check(isinstance(context, dict) and set(context) == {"body", "commits", "issues", "notes"},
+          "invalid PR context")
+    bounded(context["body"], BODY_LIMIT)
+    check(len(array(context["commits"])) <= COMMIT_LIMIT and len(array(context["issues"])) <= ISSUE_LIMIT
+          and len(array(context["notes"])) <= 4, "PR context limit exceeded")
+    for entry in context["commits"]:
+        check(isinstance(entry, dict) and set(entry) == {"sha", "subject"} and SHA.fullmatch(text(entry["sha"])),
+              "invalid commit reference")
+        bounded(entry["subject"], 240)
+    for issue in context["issues"]:
+        check(isinstance(issue, dict) and type(issue.get("number")) is int and 0 < issue["number"] < 10**10,
+              "invalid issue number")
+        if "unavailable" in issue:
+            check(set(issue) == {"number", "unavailable"}, "invalid unavailable issue")
+            bounded(issue["unavailable"], 256)
+        else:
+            check(set(issue) == {"number", "title", "body"}, "invalid issue")
+            bounded(issue["title"], 240)
+            bounded(issue["body"], 768)
+    for note in context["notes"]:
+        bounded(note, 256)
 
 
 def inventory(data):
@@ -81,7 +110,10 @@ def inventory(data):
             for side in ("old", "new"):
                 if r[side] is not None:
                     positions[key, side, r[side]] = r["kind"]
-    expected = snapshot(rev, data["files"], data["original_title"], url)["snapshot_id"]
+    if "pr_context" in data:
+        check(url, "PR context requires a GitHub source")
+        validate_context(data["pr_context"])
+    expected = snapshot(rev, data["files"], data["original_title"], url, data.get("pr_context"))["snapshot_id"]
     check(expected == data["snapshot_id"], "snapshot_id mismatch")
     return files, positions
 
@@ -198,6 +230,16 @@ def validate(data, *, building=False):
                         change = text(event["change"])
                         check(change in item["changes"] and any(a["side"] == side for a in changes[change]["anchors"]),
                               "timeline change needs a scenario anchor on the same side")
+    criteria = array(data.get("acceptance", []))
+    check(len(criteria) <= 20, "too many acceptance criteria")
+    for item in criteria:
+        fields(item, "criterion", "reason", "status")
+        check(len(item["criterion"]) <= 300 and len(item["reason"]) <= 1000, "acceptance text too long")
+        check(item["status"] in ("met", "partial", "unmet", "unknown"), "invalid acceptance status")
+        ids = array(item["scenarios"])
+        check(all(text(i) in scenarios for i in ids) and len(set(ids)) == len(ids), "invalid acceptance scenarios")
+        check(item["status"] == "unknown" or any(scenarios[i]["verification"] != "unverified" for i in ids),
+              "acceptance requires scenario evidence")
     for call in array(data.get("impact", [])):
         fields(call, "file", "caller", "callee", "language", "change")
         check(call["change"] in changes and type(call["line"]) is int and call["line"] > 0,

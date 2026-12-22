@@ -10,6 +10,8 @@ import stat
 import subprocess
 from pathlib import Path
 
+import pr_context
+
 # Hunk parsing adapted from Visual Review (Stefan Schimanski, MIT).
 HUNK = re.compile(r"^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@")
 MAX_PATCH = 2_000_000
@@ -152,12 +154,14 @@ def untracked(repo):
         yield file_record(path, path, "untracked", patch)
 
 
-def snapshot(revision, files, title="", source_url=""):
+def snapshot(revision, files, title="", source_url="", context=None):
     if not files:
         raise ValueError("没有可审查的变更")
     if len(set(f["path"] for f in files)) != len(files):
         raise ValueError("文件清单里有重复路径")
     data = dict(revision=revision, files=files, title=title, source_url=source_url)
+    if context is not None:
+        data["pr_context"] = context
     data["snapshot_id"] = hashlib.sha256(
         json.dumps(data, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
     return data
@@ -194,11 +198,12 @@ def local(repo, base=None, head="HEAD", include_untracked=False):
 
 
 
-def api(endpoint, *, pages=False):
+def api(endpoint, *, pages=False, optional=False):
     args = ["gh", "api", "--hostname", "github.com", endpoint]
     if pages:
         args.extend(["--paginate", "--slurp"])
-    return json.loads(subprocess.check_output(args))
+    options = {"stderr": subprocess.DEVNULL, "timeout": 10} if optional else {}
+    return json.loads(subprocess.check_output(args, **options))
 
 
 def github(url):
@@ -209,7 +214,7 @@ def github(url):
     endpoint = f"repos/{repo}/pulls/{number}"
     pr = api(endpoint)
     base, head = (pr[side]["sha"] for side in ("base", "head"))
-    info = api(f"repos/{repo}/compare/{base}...{head}?per_page=1")
+    info = api(f"repos/{repo}/compare/{base}...{head}?per_page={pr_context.COMMIT_LIMIT}")
     files = []
     for page in api(endpoint + "/files?per_page=100", pages=True):
         for entry in page:
@@ -221,14 +226,17 @@ def github(url):
             files.append(file_record(path, entry.get("previous_filename", path), status,
                                      entry.get("patch") or "", reason=reason,
                                      counts=(entry["additions"], entry["deletions"])))
+    context = pr_context.capture(pr, repo, info, api)
     current = api(endpoint)
-    if (base, head) != (current["base"]["sha"], current["head"]["sha"]):
+    if ((base, head) != (current["base"]["sha"], current["head"]["sha"])
+            or any(pr.get(k) != current.get(k) for k in ("title", "body"))):
         raise ValueError("读取期间 PR 已更新，请重试")
     if len(files) != pr["changed_files"]:
         raise ValueError("GitHub 文件清单不完整，请在本地使用 --base 对照固定提交")
     revision = dict(repo=repo, number=int(number), base=base, head=head,
                     merge_base=info["merge_base_commit"]["sha"], worktree=False)
-    return snapshot(revision, files, pr["title"], f"https://github.com/{repo}/pull/{number}")
+    return snapshot(revision, files, pr_context.clean(pr["title"], 256),
+                    f"https://github.com/{repo}/pull/{number}", context)
 
 
 
@@ -243,6 +251,7 @@ def main():
     cli.add_argument("--repo", type=Path, default=Path.cwd())
     cli.add_argument("--output", type=Path, required=True)
     opt = cli.parse_args()
+    os.umask(0o077)
     if opt.include_untracked and not opt.worktree:
         cli.error("--include-untracked requires --worktree")
     if opt.head != "HEAD" and not opt.base:
