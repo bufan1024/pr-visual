@@ -30,6 +30,13 @@ class ViewerTest(unittest.TestCase):
                 browser("--allow-file-access", "open", "about:blank")
                 browser("open", page.as_uri())
                 click(".cases tbody tr:first-child .link")
+                click(".panel.prose .btn")
+                request = json.loads(browser("get", "value", "dialog textarea[readonly]").splitlines()[-1])
+                self.assertEqual(request["scenarioId"], "first")
+                self.assertEqual(request["scenario"]["input"], "新事件，服务正常")
+                self.assertEqual(request["scenario"]["afterPath"][1], "检查去重标记")
+                self.assertEqual([a["side"] for a in request["scenario"]["anchors"]], ["old", "new"])
+                click("dialog button:first-child")
                 for case, expected in [("first", []), ("repeat", []), ("retry", ["early-claim"])]:
                     browser("select", 'select[aria-label="切换场景"]', case)
                     self.assertEqual(int(browser("get", "count", ".risk-node")), len(expected))
@@ -38,6 +45,9 @@ class ViewerTest(unittest.TestCase):
                     preview = browser("get", "value", "dialog textarea[readonly]")
                     ref = json.loads(preview.splitlines()[-1])
                     self.assertEqual(ref["scenarioId"], case)
+                    self.assertEqual(ref["snapshot"], request["snapshot"])
+                    self.assertEqual(ref["scenario"]["title"],
+                                     {"first": "首次退款", "repeat": "重复投递", "retry": "失败后重试"}[case])
                     self.assertEqual(ref.get("relatedFindingIds", []), expected)
                     click("dialog button:first-child")
                 click(".risk-node")

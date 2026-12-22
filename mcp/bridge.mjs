@@ -1,3 +1,5 @@
+import scenarioContext from '../skills/pr-review/assets/scenario-context.cjs';
+
 const fields = {
   findingId: 'findings', moduleId: 'modules', scenarioId: 'scenarios', changeId: 'changes',
 };
@@ -52,6 +54,17 @@ function selected(reportId, review, selection, withEvidence = false) {
   if (!selection || (selection.head != null && selection.head !== head) ||
       (selection.snapshot != null && selection.snapshot !== review.snapshot_id)) return;
   const value = { reportId, repo: review.revision.repo, head, snapshot: review.snapshot_id };
+  if (selection.scenarioId != null) {
+    const scenario = review.scenarios?.find(s => s.id === selection.scenarioId);
+    if (!scenario || selection.head !== head || selection.snapshot !== review.snapshot_id ||
+        selection.findingId != null || selection.file != null || selection.line != null || selection.side != null) return;
+    if (selection.nodeId == null && (selection.changeId != null || (selection.moduleId != null &&
+        !review.changes.some(c => c.module === selection.moduleId && scenario.changes.includes(c.id))))) return;
+    if (withEvidence) {
+      value.mergeBase = review.revision.merge_base;
+      value.scenario = scenarioContext(review, scenario);
+    }
+  }
   if (selection.nodeId !== undefined || selection.mode !== undefined) {
     return selectedNode(review, selection, value, withEvidence);
   }
