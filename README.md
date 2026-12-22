@@ -63,6 +63,10 @@ python3 -I skills/pr-review/scripts/review.py impact --snapshot snapshot.json --
 
 TypeScript、JavaScript 项目还需要 Node.js 和工具目录中的 TypeScript 编译器。默认寻找全局 `tsc`，也可以将 `PR_REVIEW_TYPESCRIPT` 指向受信任的绝对路径 `/path/to/typescript/lib/typescript.js`。静态读取快照内的 package.json，按唯一包名和可用源码入口查找跨包调用。不加载待审项目的编译器、插件、别名配置或第三方依赖。多个可用入口、子路径、动态调用和 .svelte 文件仍需人工确认。
 
+### 核对补丁以外的源码
+
+审查依赖未改动的调用方或实现时，Agent 可以给行为变更附上 `source_refs`。在问题、场景或流程节点中查看「补丁外源码」。GitHub 报告会链接到固定提交的行号，提供 `--impact-repo` 时还可嵌入短片段。无法读取时报告会显示原因。工作区新侧不会读取补丁外文件。报告可能含有额外源码，分享前请核对敏感信息。
+
 ### 复审更新后的 PR
 
 在请求中附上上次报告的 JSON 路径和本次 PR。Agent 读取旧问题，核对新版本并在构建时加 `--previous /path/to/review.json`。「增量复核」按稳定 ID 比较两轮问题，单列等级、来源或验证状态有变化的问题。未再报告的问题会保留最后一次报告的版本和位置，连续多轮跳过仍待复核。再次发现时沿用原 ID，明确排除后停止跟踪。只有关联了本轮修复验证记录才标为已验证修复。

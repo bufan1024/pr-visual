@@ -55,6 +55,8 @@ When a local repository contains the exact head and Go or TypeScript/JS is in sc
 
 For repeat reviews, read the previous report first. Reuse a finding ID only for the same root cause and trigger. Revisit each previous issue and record the outcome in the summary. Use `--previous "$PREVIOUS_JSON"` on build. Include `--impact-repo` when the local repository contains both heads, even outside Go and JS projects. Only mark an absent issue as resolved via `coverage.checks[].resolves` when the recorded test or CI run actually verifies the fix. Do not equate absence with a fix. Mark coverage gaps for removed files and unavailable patches.
 
+When a caller or implementation outside the patch is essential to a conclusion, give its exact commit-side path and line range in the related change's `source_refs`. Keep the primary patch anchor. Only reference source you inspected and are authorized to include. Never include secrets. Inspect unavailable references before delivery. Working tree new-side files outside the patch cannot be reconstructed from the snapshot.
+
 Fix validation errors in the analysis. Never alter collected code to satisfy validation. Return a short assessment with file and line evidence, coverage gaps, test status and an absolute link to the generated HTML. Keep the report local. Do not post, publish, merge or apply fixes without a separate explicit request.
 
 ## 6. Optional MCP display

@@ -164,7 +164,7 @@ def main():
             result = preview_callers(read(opts.snapshot), opts.impact_repo)
             save(opts.output, json.dumps(result, ensure_ascii=False, indent=2) + "\n")
         elif opts.action == "build":
-            data = assemble(read(opts.snapshot), read(opts.analysis))
+            data = assemble(read(opts.snapshot), read(opts.analysis), source_repo=opts.impact_repo)
             if opts.impact_repo:
                 add_callers(data, opts.impact_repo)
             if opts.previous:
