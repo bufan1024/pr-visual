@@ -50,3 +50,20 @@ test('unknown or stale selections and missing host features fall back safely', a
   assert.equal(await bridge.request('ask', selection, 'test'), false);
   assert.equal(await bridge.context(selection), false);
 });
+
+test('fix requests are explicit, scoped to one issue and ignore generated commands', async () => {
+  const { bridge, messages, app } = host();
+  assert.equal(await bridge.request('fix', {}, ''), false);
+  assert.equal(await bridge.request('fix', { findingId: 'missing' }, ''), false);
+  const dismissed = createBridge(app, 'example', {
+    ...report, findings: [{ ...report.findings[0], origin: 'dismissed' }],
+  });
+  assert.equal(await dismissed.request('fix', selection, ''), false);
+  assert.ok(await bridge.request('fix', selection, 'never forward'));
+  assert.equal(messages.length, 1);
+  const text = messages[0].content[0].text;
+  assert.match(text, /最小修复/);
+  assert.match(text, /勿提交/);
+  assert.doesNotMatch(text, /never forward/);
+  assert.equal(JSON.parse(text.split('\n').at(-1)).findingId, 'f1');
+});

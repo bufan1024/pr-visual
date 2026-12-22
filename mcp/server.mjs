@@ -9,7 +9,7 @@ import { readReview, reportDirectory, reportId, viewer } from './reports.mjs';
 const { values } = parseArgs({ options: { 'reports-dir': { type: 'string' } } });
 const dir = reportDirectory(values['reports-dir']);
 const server = new McpServer({ name: 'pr-visual', version: '0.3.0' });
-const resourceUri = 'ui://pr-visual/review-v2.html';
+const resourceUri = 'ui://pr-visual/review-v3.html';
 
 function application() {
   const shell = viewer(['shell']);
