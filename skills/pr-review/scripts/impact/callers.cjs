@@ -1,10 +1,11 @@
 // Use a trusted TypeScript installation. Never load tsconfig, plugins or code
 // from a reviewed checkout. Every module the compiler can see is in files.
 const ts = require(process.argv[2]);
-const { files, ranges } = JSON.parse(require("node:fs").readFileSync(0, "utf8"));
+const { files, ranges, packages } = JSON.parse(require("node:fs").readFileSync(0, "utf8"));
 const sources = new Map(Object.entries(files).map(([name, body]) => ["/" + name, body]));
 const options = {
   noEmit: true, noLib: true, types: [], allowJs: true, checkJs: true,
+  paths: packages,
   target: ts.ScriptTarget.Latest, jsx: ts.JsxEmit.Preserve,
   module: ts.ModuleKind.ESNext,
   moduleResolution: ts.ModuleResolutionKind.Node10 ?? ts.ModuleResolutionKind.NodeJs,

@@ -167,6 +167,71 @@ throw Error('never executed');
         self.assertEqual([r["confidence"] for r in records if r["file"] == "page.tsx"], ["inferred"])
         self.assertIn("语法错误", " ".join(notes))
 
+    def test_workspace_callers_are_classified_by_patch_not_review_anchors(self):
+        try:
+            impact._typescript(self.repo, impact._environment(self.repo))
+        except FileNotFoundError:
+            self.skipTest("requires Node and a trusted TypeScript compiler")
+        self.write("lib/package.json", '{"name":"@local/lib","exports":{".":'
+                                      '{"source":"./src/index.ts","default":"./dist/index.js"}}}')
+        self.write("lib/src/index.ts", "export { update } from './store'")
+        self.write("lib/src/store.ts", "export function update(v: number) { return v }")
+        caller = """import { update } from '@local/lib'
+function run() {
+  update(1)
+  update(2)
+}
+function keep() { update(0) }
+"""
+        self.write("ui/view.ts", caller)
+        base = self.commit()
+        self.write("lib/src/store.ts", "export function update(v: number) { return v + 1 }")
+        self.write("ui/view.ts", caller.replace("update(2)", "update(3)"))
+        head = self.commit()
+        snap = local(self.repo, base)
+        diff = snap["files"]
+        changes = [change("save", "lib/src/store.ts", 1)]
+        for extra in [[], change("caller", "ui/view.ts", 4)["anchors"]]:
+            changes[0]["anchors"].extend(extra)
+            calls, notes = impact.analyze(self.repo, head, changes, diff_files=diff)
+            self.assertEqual([(c["line"], c["caller_status"], c["changed"]) for c in calls],
+                             [(3, "function", True), (4, "line", True), (6, "unchanged", False)], notes)
+        self.assertIn(".svelte", " ".join(notes))
+        missing = [{"path": "ui/view.ts", "unavailable": "patch omitted"}]
+        calls, _ = impact.analyze(self.repo, head, changes, diff_files=missing)
+        self.assertEqual([c["caller_status"] for c in calls], ["unknown"] * 3)
+
+    def test_ignore_ambiguous_or_unavailable_package_roots(self):
+        files = {"a/package.json": '{"name":"conflict"}', "a/src/index.ts": "",
+                 "b/package.json": '{"name":"conflict"}', "b/src/index.ts": "",
+                 "c/package.json": '{"name":"subpath","exports":{"./only":"./only.ts"}}', "c/only.ts": "",
+                 "d/package.json": '{"name":"outside","exports":"../a/src/index.ts"}',
+                 "bad/package.json": "{invalid"}
+        self.assertEqual(impact._package_paths(files), {})
+
+    def test_distinct_conditional_exports_are_not_bound_to_one_implementation(self):
+        try:
+            impact._typescript(self.repo, impact._environment(self.repo))
+        except FileNotFoundError:
+            self.skipTest("requires Node and a trusted TypeScript compiler")
+        self.write("lib/package.json", '{"name":"dual","exports":{".":'
+                                      '{"require":"./legacy.cjs","import":"./current.mjs"}}}')
+        self.write("lib/legacy.cjs", "exports.update = function update() {}")
+        self.write("lib/current.mjs", "export function update() {}")
+        self.write("entry.mjs", "import {update} from 'dual'; update()")
+        changes = [change("legacy", "lib/legacy.cjs", 1), change("current", "lib/current.mjs", 1)]
+        calls, notes = impact.analyze(self.repo, self.commit(), changes, diff_files=[])
+        self.assertEqual(calls, [])
+        self.assertIn("dual", " ".join(notes))
+
+    def test_nested_export_conditions_need_a_single_available_target(self):
+        files = {"lib/package.json": '{"name":"tool","exports":{".":{"require":"./legacy.cjs",'
+                                      '"import":{"node":["./missing.js", "./current.mjs"],'
+                                      '"default":"./current.mjs"}}}}',
+                 "lib/current.mjs": ""}
+        self.assertEqual(impact._package_paths({**files, "lib/legacy.cjs": ""}), {})
+        self.assertEqual(impact._package_paths(files), {"tool": ["/lib/current.mjs"]})
+
     def test_reject_compiler_from_checkout(self):
         self.write("typescript.js", "throw Error('untrusted code');")
         with mock.patch.dict(os.environ, {"PR_REVIEW_TYPESCRIPT": str(self.repo / "typescript.js")}):
