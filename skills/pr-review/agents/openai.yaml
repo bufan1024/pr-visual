@@ -1,4 +1,7 @@
 interface:
   display_name: "PR Visual"
+  icon_small: "./assets/pr-visual.svg"
+  icon_large: "./assets/pr-visual.svg"
+  brand_color: "#126451"
   short_description: "Review code changes with interactive evidence maps"
   default_prompt: "Use $pr-review to review the current changes, show the full interactive report in this chat, and keep an offline HTML copy."

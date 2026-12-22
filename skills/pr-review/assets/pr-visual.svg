@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 80 80" width="80" height="80" fill="none">
+<title>PR Visual</title>
+<circle cx="40" cy="16" r="8.5" fill="#da5638"/>
+<path fill="#105149" d="M5 12C24 15 37 29 38 48V62Q30 36 5 25ZM5 32Q28 43 38 71Q24 56 5 52Z"/>
+<path fill="#21816d" d="M75 12C56 15 43 29 42 48V62Q50 36 75 25ZM75 32Q52 43 42 71Q56 56 75 52Z"/>
+</svg>

@@ -52,7 +52,7 @@ class LongDiffTest(unittest.TestCase):
             try:
                 browser("--allow-file-access", "open", "about:blank")
                 browser("open", page.as_uri())
-                click("main button.tile")
+                browser("find", "role", "button", "click", "--name", "查看证据", "--exact")
                 click("article button.path:first-of-type")
                 window_has("value7299 = +1")
                 self.assertIn("value7299 = +1", browser("get", "text", ".line.highlight"))

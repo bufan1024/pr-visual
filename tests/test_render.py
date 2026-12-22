@@ -34,6 +34,10 @@ class RenderTest(unittest.TestCase):
             html = path.read_text(encoding="utf-8")
             self.assertIn('<html lang="zh-CN" class="mcp-inline">', html)
             self.assertNotRegex(html.split("</style>", 1)[0], r"\d+vh\b")
+            self.assertIn('href="data:image/svg+xml;base64,', html)
+            self.assertIn('url("data:image/webp;base64,', html)
+            self.assertIn('url("data:font/woff2;base64,', html)
+            self.assertNotIn('url("landscape.webp")', html)
             self.assertIn(data["summary"], html)
             self.assertIn(', "refund-1")</script>', html)
 

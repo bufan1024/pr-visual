@@ -12,6 +12,43 @@ from test_render import CLI, ROOT
 
 @unittest.skipUnless(os.environ.get("PR_VISUAL_BROWSER") == "1", "requires agent-browser and Chromium")
 class ViewerTest(unittest.TestCase):
+    def test_reading_settings_and_expanded_case_survive_a_diff_round_trip(self):
+        session = "reading-" + uuid4().hex[:10]
+
+        def browser(*args):
+            return subprocess.check_output(["agent-browser", "--session", session, *args],
+                                           text=True, timeout=30).strip()
+
+        def click(selector):
+            browser("scrollintoview", selector)
+            browser("click", selector)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            page = Path(tmp) / "report.html"
+            subprocess.check_output(CLI + ["render", "--input", ROOT / "examples/refund.json",
+                                           "--inline", "--output", page])
+            try:
+                browser("--allow-file-access", "open", "about:blank")
+                browser("set", "viewport", "390", "844")
+                browser("open", page.as_uri())
+                click(".type")
+                click('[aria-label="纸色"] button:last-child')
+                click('[aria-label="正文字号"] button:last-child')
+                browser("press", "Escape")
+                click(".case-row:last-child .fold-case")
+                self.assertEqual(browser("get", "count", ".path-preview .delta-step"), "2")
+                self.assertIn("没有回收额度", browser("get", "text", ".path-preview tfoot"))
+                click(".case-detail .path")
+                browser("wait", ".line.highlight")
+                self.assertIn("LoadOrStore", browser("get", "text", ".line.highlight"))
+                click(".wide .pad button.link")
+                self.assertIn("同一事件首次失败", browser("get", "text", ".case-detail"))
+                self.assertEqual(browser("get", "attr", "#app", "data-theme"), "dark")
+                self.assertEqual(browser("get", "attr", "#app", "data-size"), "larger")
+                self.assertEqual(browser("eval", "document.documentElement.scrollWidth <= innerWidth"), "true")
+            finally:
+                browser("close")
+
     def test_coverage_denominators_and_module_filter(self):
         from collect_diff import file_record, snapshot
         from review import shell

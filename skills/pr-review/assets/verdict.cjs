@@ -29,7 +29,10 @@ function reviewVerdict(report) {
   if (!scenarios.length || changes.some(c => !linked.has(c.id))) reasons.push("场景覆盖不完整");
   if (failed) reasons.push("有验证记录未通过");
   else if (unchecked.length) reasons.push(unchecked.length + " 个场景缺少通过记录");
-  if (blockers.length) return { state: "changes", label: "建议先修改", reasons };
+  if (blockers.length) {
+    const first = blockers.find(f => f.severity === "P0") || blockers[0];
+    return { state: "changes", label: "建议先修改", reasons, blockerId:first.id };
+  }
   if (reasons.length) return { state: "manual", label: "请人工确认", reasons };
   return { state: "consider", label: "可考虑合并", reasons: ["已列验收均满足，场景均有通过记录。仍由审查者决定。"] };
 }

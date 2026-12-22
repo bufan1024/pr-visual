@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+import base64
 from itertools import groupby
 import json
 import os
@@ -20,18 +21,35 @@ ASSETS = HERE.parent / "assets"
 MCP_LIMIT = 16 * 1024 * 1024  # mcp/reports.mjs
 
 
+def asset_uri(path, mime):
+    return f"data:{mime};base64," + base64.b64encode(path.read_bytes()).decode("ascii")
+
+
 def shell(data=None, *, report_id=None, inline=False):
+    vendor = ASSETS / "vendor"
     css = (ASSETS / "viewer.css").read_text(encoding="utf-8")
     if inline:
         # The chat frame sizes itself to its contents. Adjust trusted styles
         # only, never viewport units in captured code or Markdown.
         height = 740
         css = re.sub(r"(\d+)vh\b", lambda m: f"{round(int(m[1]) * height / 100)}px", css)
-        css += f"""
-.mcp-inline #app {{ background:transparent; max-height:{height}px; border-radius:0 }}
-.mcp-inline .top {{ background:transparent; padding-inline:0 }}
-.mcp-inline .page {{ width:100% }}
-"""
+        css += f"\n.mcp-inline #app {{ max-height:{height}px }}\n"
+
+    # Embed only bundled assets, after the viewport rewrite so it cannot corrupt base64.
+    icon = asset_uri(ASSETS / "pr-visual.svg", "image/svg+xml")
+    landscape = asset_uri(ASSETS / "landscape.webp", "image/webp")
+    css = css.replace('url("pr-visual.svg")', f'url("{icon}")')
+    css = css.replace('url("landscape.webp")', f'url("{landscape}")')
+    for name in ("fonts", "lucide"):
+        notice = (vendor / f"LICENSE-{name}.txt").read_text(encoding="utf-8")
+        css += f"\n/*\n{notice}\n*/\n"
+    for family, weight, file in (("News", "250 800", "newsreader-latin-standard-normal.woff2"),
+                                 ("Sans", "100 900", "dm-sans-latin-wght-normal.woff2"),
+                                 ("Type", "400", "ibm-plex-mono-latin-400-normal.woff2")):
+        uri = asset_uri(vendor / file, "font/woff2")
+        css += (f"@font-face {{ font-family:{family}; font-weight:{weight}; font-display:swap; "
+                f'src:url("{uri}") format("woff2") }}\n')
+
     js = "\n".join((ASSETS / name).read_text(encoding="utf-8")
                    for name in ("follow-up.cjs", "viewer.js"))
     # Inline upstream libraries and their license texts. There is no CDN dependency.
@@ -40,7 +58,6 @@ def shell(data=None, *, report_id=None, inline=False):
     for name, file in (("marked", "marked-18.4.4.umd.js"),
                        ("cytoscape", "cytoscape-3.33.4.min.js"),
                        ("dagre", "dagre-0.8.5.min.js")):
-        vendor = ASSETS / "vendor"
         license_text = (vendor / f"LICENSE-{name}.txt").read_text(encoding="utf-8")
         source = (vendor / file).read_text(encoding="utf-8")
         # Escaping every </ would also rewrite the closing delimiter in JS regexes like /^</.
@@ -57,8 +74,9 @@ def shell(data=None, *, report_id=None, inline=False):
     return f"""<!doctype html>
 <html lang="zh-CN"{layout}><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; base-uri 'none'; form-action 'none'">
 <meta name="referrer" content="no-referrer"><title>PR Visual</title>
+<link rel="icon" type="image/svg+xml" href="{icon}">
 <style>{css}</style></head>
 <body><div id="app"></div>{''.join(scripts)}<script>{js}</script>{init}</body></html>"""
 

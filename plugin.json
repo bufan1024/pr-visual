@@ -3,5 +3,15 @@
   "name": "pr-visual",
   "version": "1.0.0",
   "description": "Review a PR or local changes with evidence-linked offline diagrams and diffs.",
-  "license": "MIT"
+  "license": "MIT",
+  "extensions": {
+    "com.openai": {
+      "interface": {
+        "displayName": "PR Visual",
+        "brandColor": "#126451",
+        "logo": "./skills/pr-review/assets/pr-visual.svg",
+        "composerIcon": "./skills/pr-review/assets/pr-visual.svg"
+      }
+    }
+  }
 }
