@@ -83,15 +83,15 @@
     const countsFor = m => list(m.files).map(path => paths.get(path)).filter(Boolean);
     const tabs = new Map([
       ["overview", ["概览", overview]],
-      ["graph", ["业务流程", graphView]],
       ["scenarios", ["场景对比", scenarioView]],
+      ["graph", ["业务流程", graphView]],
       ["findings", ["审查问题", findingsView]],
       ["diff", ["代码 Diff", diffView]],
       ["impact", ["影响范围", impactView]],
       ["notes", ["本地笔记", notesView]]
     ]);
     if (data.incremental) tabs.set("updates", ["增量复核", updatesView]);
-    let tab = window.reviewHost && list(data.graph?.nodes).length ? "graph" : "overview";
+    let tab = "overview";
     let group;
     let cleanup;
     let afterDraw;
@@ -178,28 +178,33 @@
       const meter = el("progress", "");
       meter.max = batch.length || 1;
       meter.value = checked;
-      meter.setAttribute("aria-label", "文件覆盖");
+      meter.setAttribute("aria-label", "AI 已检查文件");
       const stats = box("stats",
         box("", el("strong", fresh ? "red" : "", fresh), "本次引入"),
         box("", el("strong", pending ? "amber" : "", pending), "待核实"),
         box("", el("strong", "", past), "历史问题"),
-        box("", el("strong", "", checked + "/" + batch.length), "文件覆盖", meter));
+        box("", el("strong", "", checked + "/" + batch.length), "AI 已检查文件", meter));
+      const cases = shownScenarios();
+      const noChanges = !changes.some(c => !group || c.module === group.id);
       return box("stack",
         box("intro panel", box("story", span("eyebrow", group ? group.title : "审查摘要"),
           el("p", "", group ? group.summary : data.summary || "未提供摘要")), stats),
-        box("coverage", span("eyebrow", "验证"), coverage.tests || "未提供测试结果",
-          checked < batch.length && span("amber", "未覆盖 " + (batch.length - checked) + " 个文件")),
-        data.incremental && button("对比上次审查 · " + list(data.incremental.added).length +
-          " 条新报告的问题 →", () => go("updates"), "link"),
-        coverage.peer && box("coverage", span("eyebrow", "独立复核"),
-          span("kind", {completed:"已完成",partial:"部分完成",unavailable:"未执行"}[coverage.peer.status]),
-          coverage.peer.summary),
-        nodes.length > 0 && graphPanel(null, true),
-        list(data.impact).length > 0 && button("查看调用分析 →", () => showImpact(""), "link"),
-        changeSummary(),
+        data.incremental && button("增量复核 · 新增 " + data.incremental.added.length +
+          " · 状态变化 " + list(data.incremental.updated).length + " · 未再报告 " +
+          data.incremental.absent.length + " →", () => go("updates"), "link"),
+        checked < batch.length && box("notice", "有 " + (batch.length - checked) + " 个文件未覆盖，请查看文件清单。"),
+        noChanges && checked > 0 && box("notice", "当前范围没有行为变更说明，文件检查进度不代表验证了所有行为。"),
+        cases.length > 0 && scenarioTable(cases),
+        !cases.length && nodes.length > 0 && graphPanel(null, true),
         priority.length > 0 && box("panel", heading("优先关注", priority.length),
           priority.slice(0, 3).map(f => riskLink(f)),
           priority.length > 3 && button("查看全部问题 →", () => { origin = severity = ""; go("findings"); }, "module link")),
+        box("coverage", span("eyebrow", "验证"), coverage.tests || "未提供测试结果"),
+        coverage.peer && box("coverage", span("eyebrow", "独立复核"),
+          span("kind", {completed:"已完成",partial:"部分完成",unavailable:"未执行"}[coverage.peer.status]),
+          coverage.peer.summary),
+        list(data.impact).length > 0 && button("查看调用分析 →", () => showImpact(""), "link"),
+        changeSummary(),
         box("columns", modules.length > 0 && moduleList(),
           box("panel wide", heading("文件清单", batch.length),
             batch.length ? batch.map(fileRow) : empty("没有匹配的文件"))));
@@ -376,39 +381,52 @@
       if (!shownScenarios().includes(item)) group = null;
       currentNode = null;
       selectedScenario = item;
+      version = "compare";
       share({ scenario:item });
       go("scenarios");
     }
-    function scenarioDetail(s) {
+    function scenarioDetail(s, batch) {
       const linked = changes.filter(c => list(s.changes).includes(c.id));
-      const related = findings.filter(f => list(s.findings).includes(f.id));
+      const related = active().filter(f => list(s.findings).includes(f.id));
       return box("panel pad prose",
-        box("row", el("h3", "", s.title), span("kind", verification(s))),
-        box("", el("strong", "", "输入与前提"), el("p", "", s.input)),
+        box("row", batch.length === 1 ? el("h3", "", s.title) :
+          select("切换场景", batch.map(item => [item.id, item.title]), s.id,
+            id => showScenario(batch.find(item => item.id === id))),
+          span("kind", verification(s)), span("spacer"),
+          agentControls({ scenario:s })),
+        box("", span("eyebrow", "输入与前提"), el("p", "", s.input)),
         box("behavior", box("", span("eyebrow", "改动前"), el("p", "", s.before)),
           box("", span("eyebrow", "改动后"), el("p", "", s.after))),
         checkDetail(s),
-        linked.map(c => box("row", c.title, list(c.anchors).map(evidence))),
-        related.map(riskLink), agentControls({ scenario:s }));
+        related.map(riskLink),
+        box("row", linked.map(c => el("details", "locations",
+          el("summary", "link", c.title + " · 查看代码"), box("row actions", list(c.anchors).map(evidence)))),
+          span("spacer"), button("全部场景", () => go("overview"), "link")));
     }
-    function scenarioView() {
-      const batch = shownScenarios();
-      if (!batch.length) return empty("当前范围没有报告场景。");
-      const s = batch.includes(selectedScenario) ? selectedScenario : batch[0];
+    function scenarioTable(batch) {
+      const scoped = active();
       const table = el("table", "cases",
         el("thead", "", el("tr", "", ["场景", "改动前", "改动后", "验证", "关联问题"]
           .map(col => el("th", "", col)))),
         el("tbody", "", batch.map(item => {
-          const related = active().filter(f => list(item.findings).includes(f.id));
-          return el("tr", item === s ? "chosen" : "",
-            el("td", "", choice(item.title, s === item, () => showScenario(item), "link")),
+          const related = scoped.filter(f => list(item.findings).includes(f.id));
+          return el("tr", "",
+            el("td", "", button(item.title, () => showScenario(item), "link")),
             el("td", "", item.before), el("td", "", item.after),
             el("td", "", verification(item)),
             el("td", "", related.length ? related.map(f =>
               button(badge(f), () => openRisk(f), "inline", f.title)) : "—"));
         })));
-      return box("stack", box("panel", heading("同一输入下的行为", batch.length),
-        box("table-scroll", table)), scenarioDetail(s),
+      const title = heading("同一输入下的行为", batch.length);
+      title.append(span("spacer"), span("secondary", "选择场景查看路径与证据"));
+      return box("panel", title,
+        box("table-scroll", table));
+    }
+    function scenarioView() {
+      const batch = shownScenarios();
+      if (!batch.length) return empty("当前范围没有报告场景。");
+      const s = batch.includes(selectedScenario) ? selectedScenario : batch[0];
+      return box("stack", scenarioDetail(s, batch),
         nodes.length > 0 && graphPanel(s, true));
     }
 
