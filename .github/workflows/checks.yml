@@ -1,0 +1,49 @@
+name: PR Visual checks
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  review:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: mcp/package-lock.json
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.23.x'
+          cache: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Install test tools
+        run: |
+          npm ci --prefix mcp --ignore-scripts
+          npm install --global typescript@5.3.3 agent-browser@0.25.4
+          agent-browser --version
+          chrome="$(command -v google-chrome)"
+          echo "AGENT_BROWSER_EXECUTABLE_PATH=$chrome" >> "$GITHUB_ENV"
+      - name: MCP and offline viewer
+        run: |
+          npm --prefix mcp test
+          node --check skills/pr-review/assets/viewer.js
+      - name: Snapshot, impact, incremental and browser tests
+        env:
+          PR_VISUAL_BROWSER: '1'
+        run: python3 -B -m unittest discover -s tests -v
