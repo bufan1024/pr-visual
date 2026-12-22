@@ -13,8 +13,8 @@ function selectedNode(review, selection, value, withEvidence) {
   const change = node.change && review.changes?.find(c => c.id === node.change);
   if ((node.change && !change) || (changeId != null && changeId !== change?.id) ||
       (moduleId != null && moduleId !== change?.module)) return;
+  const scenario = review.scenarios?.find(s => s.id === scenarioId);
   if (scenarioId != null) {
-    const scenario = review.scenarios?.find(s => s.id === scenarioId);
     if (!scenario) return;
     const { before_path: before = [], after_path: after = [] } = scenario;
     if (!((mode !== 'after' && before.includes(nodeId)) || (mode !== 'before' && after.includes(nodeId)) ||
@@ -34,7 +34,9 @@ function selectedNode(review, selection, value, withEvidence) {
       }
     }
     const findings = change && review.findings
-      .filter(f => f.change === change.id && !['dismissed', 'existing'].includes(f.origin))
+      .filter(f => f.change === change.id && !['dismissed', 'existing'].includes(f.origin)
+        && (!scenario || scenario.findings?.includes(f.id)))
+      .sort((a, b) => a.severity.localeCompare(b.severity))
       .slice(0, 5).map(f => f.id);
     if (findings?.length) value.relatedFindingIds = findings;
     value.node = { label: node.label.slice(0, 120), status: node.status,
