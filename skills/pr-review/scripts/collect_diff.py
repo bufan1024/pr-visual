@@ -6,6 +6,7 @@ import hashlib
 import json
 import os
 import re
+import stat
 import subprocess
 from pathlib import Path
 
@@ -69,8 +70,9 @@ def file_record(path, old_path, status, patch, *, counts=None, reason=None):
 
 def git(repo, *args):
     return subprocess.check_output(
-        ["git", "--no-pager", "-c", "core.quotePath=false", "-C", str(repo), *args],
-        env={**os.environ, "GIT_OPTIONAL_LOCKS": "0", "GIT_TERMINAL_PROMPT": "0"},
+        ["git", "--no-pager", "-c", "core.quotePath=false", "-c", "core.fsmonitor=false",
+         "-c", "diff.suppressBlankEmpty=false", "-C", str(repo), *args],
+        env={**os.environ, "GIT_OPTIONAL_LOCKS": "0", "GIT_TERMINAL_PROMPT": "0", "LC_ALL": "C"},
     )
 
 
@@ -94,14 +96,21 @@ def tracked(raw):
         new_path = next(fields) if status in "RC" else path
         records.append((path, new_path, status))
     chunks = re.split(rb"(?m)(?=^diff --git )", patches)[1:]
-    if len(chunks) != len(records):
+    # A type change is one raw record but two patches (delete + create).
+    if len(chunks) != sum(2 if code == "T" else 1 for _, _, code in records):
         raise ValueError("补丁与文件清单不一致，停止审查")
     files = []
-    for (old_path, path, code), raw_patch in zip(records, chunks):
+    patches = iter(chunks)
+    for old_path, path, code in records:
+        raw_patch = next(patches)
+        if code == "T":
+            raw_patch += next(patches)
         patch = raw_patch.decode("utf-8", "replace")
         status = {"A": "added", "D": "deleted", "R": "renamed"}.get(code, "modified")
         reason = None
-        if re.search(r"(?m)^Binary files ", patch):
+        if code == "T":
+            reason = "文件类型变化，需分别核对旧文件与新文件"
+        elif re.search(r"(?m)^Binary files ", patch):
             status, reason = "binary", "二进制变更"
         elif "\ufffd" in patch:
             reason = "文本编码不确定，请检查原文件"
@@ -117,19 +126,29 @@ def untracked(repo):
             continue
         path = name.decode()
         target = repo / path
-        if target.is_symlink() or not target.is_file() or target.stat().st_size > MAX_PATCH:
-            yield file_record(path, path, "untracked", "", reason="链接、目录或超大文件")
+        info = target.lstat()
+        if not stat.S_ISREG(info.st_mode) or info.st_size > MAX_PATCH:
+            # No file read for skipped paths. Track metadata changes without following links.
+            metadata = f"{info.st_mode}:{info.st_size}:{info.st_mtime_ns}:{info.st_ctime_ns}"
+            yield file_record(path, path, "untracked", metadata, reason="链接、目录或超大文件，仅读取元数据")
             continue
-        contents = target.read_bytes()
+        with target.open("rb") as stream:
+            contents = stream.read(info.st_size + 1)
+        if len(contents) != info.st_size:
+            raise ValueError("采集期间文件已变化，请重试")
         try:
             text = contents.decode()
         except UnicodeDecodeError:
             text = "\0"
         if "\0" in text:
-            yield file_record(path, path, "binary", "", reason="非 UTF-8 文本或二进制文件")
+            record = file_record(path, path, "binary", "", reason="非 UTF-8 文本或二进制文件")
+            record["digest"] = hashlib.sha256(contents).hexdigest()
+            yield record
             continue
         lines = text.removesuffix("\n").split("\n") if text else []
         patch = "@@ -0,0 +1,{} @@\n".format(len(lines)) + "".join("+"+s+"\n" for s in lines)
+        if text and not text.endswith("\n"):
+            patch += "\\ No newline at end of file\n"
         yield file_record(path, path, "untracked", patch)
 
 
@@ -150,10 +169,25 @@ def local(repo, base=None, head="HEAD", include_untracked=False):
     base_sha = resolve(repo, base) if base else head_sha
     start = git(repo, "merge-base", base_sha, head_sha).decode().strip()
     args = [start, head_sha] if base else [head_sha]
+    # Diffing HEAD collapses a conflicted index entry into an ordinary modification.
+    if not base and git(repo, "ls-files", "--unmerged", "-z"):
+        raise ValueError("请先解决冲突后再生成审查快照")
     files = tracked(git(repo, "diff", "--raw", "-z", "--patch", "--no-color", "--no-ext-diff",
-                        "--no-textconv", "--find-renames", "--unified=8", *args, "--"))
+                        "--no-textconv", "--find-renames", "--unified=8", "--full-index",
+                        "--submodule=short", "--ignore-submodules=none", "--src-prefix=a/", "--dst-prefix=b/",
+                        "--output-indicator-new=+", "--output-indicator-old=-", "--output-indicator-context= ",
+                        *args, "--"))
     if include_untracked:
-        files.extend(untracked(repo))
+        positions = {item["path"]: i for i, item in enumerate(files)}
+        for entry in untracked(repo):
+            path = entry["path"]
+            if path in positions:
+                # git rm --cached leaves the same path both deleted and untracked.
+                fingerprint = entry.get("digest", entry["patch"])
+                files[positions[path]] = file_record(path, path, "modified", fingerprint,
+                                                     reason="索引删除与未跟踪文件同名，请分别核对")
+            else:
+                files.append(entry)
     return snapshot(dict(repo=repo.name, base=base_sha, head=head_sha, merge_base=start,
                          worktree=not bool(base), include_untracked=include_untracked,
                          repo_id=hashlib.sha256(os.fsencode(repo.resolve())).hexdigest()), files)

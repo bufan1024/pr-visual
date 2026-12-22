@@ -55,6 +55,69 @@ class SnapshotTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             parse_rows("@@ -4,3 +4,3 @@\n one\n")
 
+    def test_untracked_content_identity(self):
+        target = self.root / "extra"
+        snapshots = set()
+        for contents in (b"x", b"x\n", b"\0a", b"\0b"):
+            target.write_bytes(contents)
+            result = local(self.root, include_untracked=True)
+            snapshots.add(result["snapshot_id"])
+            item = result["files"][0]
+            if contents.startswith(b"\0"):
+                self.assertEqual(item["status"], "binary")
+                self.assertEqual(item["patch"], "")
+            else:
+                self.assertEqual(item["rows"][-1]["text"], "x")
+                self.assertEqual("No newline" in item["patch"], contents == b"x")
+        self.assertEqual(len(snapshots), 4)
+
+    def test_type_change_does_not_shift_neighbor_patch(self):
+        f = self.root / "file 你好"
+        f.unlink()
+        f.symlink_to("bin")
+        (self.root / "z").write_text("after\n")
+        self.git("add", ".")
+        entries = local(self.root)["files"]
+        self.assertEqual([item["path"] for item in entries], [f.name, "z"])
+        self.assertIn("类型", entries[0]["unavailable"])
+        self.assertEqual(entries[1]["rows"][-1]["text"], "after")
+
+    def test_cached_removal_and_untracked_path(self):
+        self.git("rm", "-q", "--cached", "file 你好")
+        self.assertEqual(local(self.root)["files"][0]["status"], "deleted")
+        data = local(self.root, include_untracked=True)
+        self.assertEqual(len(data["files"]), 1)
+        self.assertIn("索引删除", data["files"][0]["unavailable"])
+        (self.root / "file 你好").write_text("new\n")
+        self.assertNotEqual(data["snapshot_id"], local(self.root, include_untracked=True)["snapshot_id"])
+
+    def test_unmerged_index_rejects_only_worktree_review(self):
+        self.git("switch", "-qc", "other")
+        (self.root / "file 你好").write_text("other\n")
+        self.git("commit", "-qam", "other")
+        self.git("switch", "-q", "main")
+        (self.root / "file 你好").write_text("main\n")
+        self.git("commit", "-qam", "main")
+        with self.assertRaises(subprocess.CalledProcessError):
+            self.git("merge", "--no-edit", "other")
+        self.assertTrue(self.git("ls-files", "--unmerged"))
+        with self.assertRaisesRegex(ValueError, "冲突"):
+            local(self.root)
+        self.assertEqual(local(self.root, "other")["files"][0]["rows"][-1]["text"], "main")
+
+    def test_patch_is_stable_across_user_diff_settings(self):
+        f = self.root / "file 你好"
+        f.write_text("line\n\nend\n")
+        self.git("commit", "-qam", "blank")
+        f.write_text("changed\n\nend\n")
+        expected = local(self.root)
+        self.assertEqual(expected["files"][0]["rows"][-2]["text"], "")
+        for key, value in [("diff.suppressBlankEmpty", "true"), ("diff.noprefix", "true"),
+                           ("core.abbrev", "12"), ("diff.external", "nonexistent"),
+                           ("color.diff", "always"), ("diff.submodule", "log")]:
+            self.git("config", key, value)
+        self.assertEqual(local(self.root), expected)
+
     def test_impact_requires_current_worktree(self):
         from review import add_callers
         (self.root / "file 你好").write_text("just edited")
