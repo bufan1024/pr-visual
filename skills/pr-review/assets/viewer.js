@@ -479,6 +479,27 @@
       share({ scenario:item });
       go("scenarios");
     }
+    function dataFlow(s) {
+      const labels = new Map(Object.entries({
+        parameter:"参数", request:"请求", event:"事件", storage:"存储", state:"进程内状态", response:"响应",
+        validate:"校验", normalize:"规范化", convert:"转换", mask:"脱敏", encode:"序列化", deduplicate:"去重",
+        external:"外部调用", discard:"丢弃", cache:"缓存"
+      }));
+      function path(flow, key, side, title) {
+        const step = flow[key];
+        if (!step) return box("secondary", span("eyebrow", title), "　未提供此侧路径");
+        const change = changes.find(c => c.id === flow.change);
+        const anchor = change.anchors.find(a => a.side === side);
+        const chain = [step.source, ...list(step.via), step.sink].map(op => labels.get(op)).join(" → ");
+        return box("data-path", box("row", span("eyebrow", title), el("code", "path", step.field),
+          span("spacer"), span("kind", step.inferred === false ? "源码核对" : "推断"),
+          button("L" + anchor.line, () => openFile(anchor.file, anchor), "link path", title + " · " + where(anchor))),
+          el("p", "", chain));
+      }
+      return box("data-flow", el("strong", "", "数据流"),
+        s.data_flow.map(flow => box("behavior", path(flow, "before", "old", "改动前"),
+          path(flow, "after", "new", "改动后"))));
+    }
     function scenarioDetail(s, batch) {
       const linked = changes.filter(c => list(s.changes).includes(c.id));
       const related = active().filter(f => list(s.findings).includes(f.id));
@@ -492,6 +513,7 @@
         box("behavior", box("", span("eyebrow", "改动前"), el("p", "", s.before)),
           box("", span("eyebrow", "改动后"), el("p", "", s.after))),
         checkDetail(s),
+        list(s.data_flow).length > 0 && dataFlow(s),
         related.map(riskLink),
         linked.map(c => sourceRefs(c)),
         box("row", linked.map(c => el("details", "locations",
