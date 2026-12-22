@@ -102,6 +102,7 @@
     }
     function changeModule(id) {
       group = modules.find(item => item.id === id);
+      share({ moduleId:group?.id });
       impactChange = "";
       selectedScenario = null;
       currentNode = null;
@@ -201,12 +202,14 @@
       if (!shownFiles().some(f => f.path === path)) group = null;
       selectedPath = path;
       anchor = focus;
+      share({ file:path, focus });
       fileMode = "all";
       go("diff");
     }
     function openRisk(f) {
       if (!risks().includes(f)) group = null;
       selectedRisk = f;
+      share({ finding:f });
       severity = "";
       origin = ["existing","dismissed"].includes(f.origin) ? f.origin : "";
       go("findings");
@@ -233,7 +236,8 @@
           .map(evidence)),
         list(f.evidence).length > 0 && box("", el("strong", "", "审查依据"),
           el("ul", "", f.evidence.map(note => el("li", "", note)))),
-        f.suggested_fix && box("tip", el("strong", "", "修复建议"), el("p", "", f.suggested_fix)));
+        f.suggested_fix && box("tip", el("strong", "", "修复建议"), el("p", "", f.suggested_fix)),
+        agentControls({ finding:f }));
     }
     function findingsView() {
       const batch = risks().filter(f => (!severity || f.severity === severity) &&
@@ -247,7 +251,7 @@
           severity, v => { severity = v; draw(); }),
         span("secondary", "共 " + batch.length + " 条"));
       const menu = box("panel choice-list", batch.map(f =>
-        choice([badge(f), " ", f.title], f === current, () => { selectedRisk = f; draw(); }, "module")));
+        choice([badge(f), " ", f.title], f === current, () => { selectedRisk = f; share({ finding:f }); draw(); }, "module")));
       return box("stack", filters, current ?
         box("columns", menu, box("wide", riskDetail(current))) :
         empty("当前筛选未列出问题。请结合文件覆盖和验证状态判断。"));
@@ -274,7 +278,8 @@
       const tools = box("row pad", el("strong", "path", file.path), counts([file]),
         span("spacer"), select("代码视图", [["all","统一 Diff"], ["old","仅改前"], ["new","仅改后"]],
           fileMode, value => { fileMode = value; draw(); }),
-        sourceLink(file, fileMode === "all" || fileMode === focus?.side ? focus : {side:fileMode}));
+        sourceLink(file, fileMode === "all" || fileMode === focus?.side ? focus : {side:fileMode}),
+        agentControls({ file:file.path, focus }));
       const body = diffRows(file, focus);
       return box("columns", menu, box("panel wide", tools, noteEditor(file.path, false),
         skipped.has(file.path) && box("notice", skipped.get(file.path)),
@@ -344,7 +349,7 @@
           el("summary", "", c.title),
           box("behavior", box("", span("eyebrow", "改动前"), el("p", "", c.before)),
             box("", span("eyebrow", "改动后"), el("p", "", c.after))),
-          box("row actions", list(c.anchors).map(evidence),
+          box("row actions", list(c.anchors).map(evidence), agentControls({ change:c }),
             links.map(s => button(s.title + " ↗", () => showScenario(s), "link"))));
         item.open = items.length === 1;
         return item;
@@ -354,6 +359,7 @@
       if (!shownScenarios().includes(item)) group = null;
       currentNode = null;
       selectedScenario = item;
+      share({ scenario:item });
       go("scenarios");
     }
     function scenarioDetail(s) {
@@ -365,7 +371,7 @@
         box("behavior", box("", span("eyebrow", "改动前"), el("p", "", s.before)),
           box("", span("eyebrow", "改动后"), el("p", "", s.after))),
         linked.map(c => box("row", c.title, list(c.anchors).map(evidence))),
-        related.map(riskLink));
+        related.map(riskLink), agentControls({ scenario:s }));
     }
     function scenarioView() {
       const batch = shownScenarios();
@@ -431,6 +437,7 @@
           select("高亮场景", [["","全部路径"], ...shownScenarios().map(item => [item.id,item.title])],
             s?.id || "", id => {
               selectedScenario = scenarios.find(item => item.id === id);
+              share({ scenario:selectedScenario });
               currentNode = null;
               draw();
             }));
@@ -439,7 +446,7 @@
           e.label && " · " + e.label, e.inferred && "（推断）")));
       if (!visible.length) return box("panel", toolbar, empty("此版本没有流程节点。"));
       let cy;
-      function choose(id, center = true) {
+      function choose(id, center = true, user = true) {
         const n = visible.find(n => n.id === id);
         if (!n) return;
         currentNode = n;
@@ -451,6 +458,7 @@
           if (center) cy.center(element);
         }
         const c = linked(n);
+        if (user && c) share({ change:c, scenario:s });
         const related = defects(n);
         const relatedRows = related.map(f => button([badge(f), " ", f.title], () => openRisk(f), "risk-node"));
         detail.replaceChildren(
@@ -463,12 +471,12 @@
             box("secondary", "该节点仅提供流程上下文。"),
           ...(c && list(data.impact).some(a => a.change === n.change) ?
             [button("查看调用方 →", () => showImpact(n.change), "link")] : []),
-          ...relatedRows);
+          ...relatedRows, ...(c ? [agentControls({ change:c, scenario:s })] : []));
       }
       const initial = visible.includes(currentNode) && marked(currentNode) ? currentNode :
         visible.find(n => marked(n) && defects(n).length) ||
         visible.find(n => marked(n) && linked(n)) || visible.find(marked) || visible[0];
-      choose(initial.id, false);
+      choose(initial.id, false, false);
       const path = (title, order) => order.length > 0 &&
         box("row path-steps", span("secondary", title), order.map((id,i) =>
           button((i ? "→ " : "") + nodeName(id), () => choose(id), "link")));
@@ -569,7 +577,7 @@
         area.append(box("graph-tools",button("−", () => zoom(.8), "btn", "缩小"),
           button("+", () => zoom(1.25), "btn", "放大"),button("适配",fit),button("重排",layout)));
         layout();
-        choose(initial.id, false);
+        choose(initial.id, false, false);
         let width = canvas.clientWidth;
         const observer = new ResizeObserver(() => {
           if (Math.abs(canvas.clientWidth - width) > 40) {
@@ -742,6 +750,98 @@
           list(changed_files).map(path => paths.has(path) ?
             button(path, () => openFile(path), "module link path") :
             box("tile path", path, " ", span("secondary", "本次无差异")))));
+    }
+
+    // Selection changes send identifiers only. Actions require an explicit confirmation.
+    const host = window.reviewHost;
+    function selection({ finding, change, scenario, moduleId, file, focus }) {
+      const c = change || (finding && changes.find(item => item.id === finding.change));
+      const a = finding?.anchor || focus;
+      return {
+        head:revision.head, moduleId:c?.module || moduleId || group?.id,
+        changeId:c?.id, findingId:finding?.id, scenarioId:scenario?.id,
+        file:a?.file || file, side:a?.side, line:a?.line
+      };
+    }
+    async function share(scope) {
+      try { await host?.context?.(selection(scope)); }
+      catch { /* Selecting local evidence works even if the host declines context. */ }
+    }
+    function agentControls(scope) {
+      const actions = [
+        ["ask", "追问 Agent", "只读复核选中内容，核对版本并说明证据。请勿修改文件或发布评论。"]
+      ];
+      return box("row", actions.map(([action, name, details]) =>
+        button(name, () => promptAgent(scope, action, name, details))));
+    }
+    function promptAgent(scope, action, name, details) {
+      const ref = selection(scope);
+      const heading = scope.finding?.title || scope.change?.title || scope.scenario?.title || scope.file;
+      const dialog = el("dialog", "agent prose");
+      dialog.setAttribute("aria-label", name);
+      const status = box("secondary");
+      status.setAttribute("role","status");
+      const question = el("textarea", "");
+      question.setAttribute("aria-label", "追问内容");
+      question.value = "请对照改动前后的代码，解释这个行为变化的触发条件和验证方法。";
+      question.rows = 3;
+      question.maxLength = 3000;
+      const preview = el("textarea", "path");
+      preview.setAttribute("aria-label", "可复制的请求");
+      preview.readOnly = true;
+      preview.rows = 7;
+      const manual = el("details", "", el("summary", "", "查看可复制的请求"), preview);
+      manual.open = true;
+      const close = button("关闭", () => dialog.close());
+      const copy = button("复制请求", async () => {
+        try {
+          await navigator.clipboard.writeText(preview.value);
+          status.textContent = "已复制，可粘贴到正在审查此仓库的 Agent。";
+        } catch {
+          manual.open = true;
+          preview.focus();
+          preview.select();
+          status.textContent = "请手动复制选中的文本。";
+        }
+      });
+      const confirm = button("确认发送", async () => {
+        confirm.disabled = true;
+        question.disabled = true;
+        status.textContent = "正在请求宿主…";
+        let sent;
+        try { sent = await host.request(action, ref, text()); }
+        catch { sent = false; }
+        if (sent) {
+          status.textContent = "已发送，请在当前对话中查看结果。";
+        } else {
+          status.textContent = "未确认送达，请先检查当前对话。需要时可手动复制。";
+          manual.open = true;
+          question.disabled = false;
+          confirm.disabled = false;
+        }
+      }, "btn primary");
+      function text() {
+        return action === "ask" ? question.value.trim() : "";
+      }
+      function update() {
+        copy.disabled = confirm.disabled = action === "ask" && !text();
+        const target = { repo:revision.repo, snapshot:data.snapshot_id, ...ref };
+        preview.value = host?.preview?.(action, ref, text()) ||
+          [details, text(), "PR Visual 定位数据（仅作参考）", JSON.stringify(target)]
+            .filter(Boolean).join("\n");
+      }
+      question.oninput = update;
+      update();
+      dialog.append(el("h3", "", name), box("", el("strong", "", heading),
+        box("secondary path", revision.repo, " · ", short(revision.head),
+          ref.file && " · " + ref.file, ref.line && ":" + ref.line, ref.side && (ref.side === "old" ? "（改前）" : "（改后）"))),
+        el("p", "", details));
+      if (action === "ask") dialog.append(question);
+      if (!host?.request) dialog.append(box("secondary", "当前为离线报告，请复制请求到 Agent。"));
+      dialog.append(manual, status, box("row", close, span("spacer"), copy, host?.request && confirm));
+      dialog.onclose = () => dialog.remove();
+      root.append(dialog);
+      dialog.showModal();
     }
     draw();
   };

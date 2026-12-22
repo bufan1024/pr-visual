@@ -188,3 +188,12 @@ textarea { display:block; width:100%; color:var(--ink); padding:8px 10px; font-w
   background:var(--paper); border:1px solid var(--edge); border-radius:7px; resize:vertical; margin-top:8px }
 
 .btn[aria-pressed=true] { color:var(--teal); background:var(--tint); border-color:var(--teal) }
+
+dialog.agent { width:min(540px,94%); max-height:90vh; overflow:auto; padding:22px;
+  background:var(--card); color:var(--ink); border:1px solid var(--edge); border-radius:14px;
+  box-shadow:0 22px 50px #07122232 }
+.agent::backdrop { background:#07122280 }
+.agent summary { color:var(--teal); font-weight:600 }
+.btn.primary { color:var(--card); background:var(--teal); border-color:var(--teal) }
+.btn.primary:hover { opacity:.86 }
+.btn:disabled { opacity:.5; cursor:default }
