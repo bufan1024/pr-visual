@@ -474,7 +474,10 @@
       const batch = shownFiles();
       const file = batch.find(f => f.path === selectedPath) || batch[0];
       if (!file) return empty("没有匹配的文件");
-      const focus = file.path === anchor?.file ? anchor : null;
+      const saved = file.path === anchor?.file ? anchor : null;
+      // A line number from one revision is not an anchor on the other side.
+      const selectionFor = side => side === "all" || saved?.side === side ? saved : {side};
+      const focus = selectionFor(fileMode);
       const menu = box("panel choice-list", heading("变更文件", batch.length),
         paged("变更文件", batch, part => part.map(f => choice([span("path", f.path), " ", counts([f])], file === f,
           () => openFile(f.path), "module")), file));
@@ -482,10 +485,14 @@
         button("← 返回" + tabs.get(returnPoint.tab)[0], returnFromFile, "link"),
         el("strong", "path", file.path), counts([file]),
         span("spacer"), select("代码视图", [["all","统一 Diff"], ["old","仅改前"], ["new","仅改后"]],
-          fileMode, value => { fileMode = value; draw(); }),
-        sourceLink(file, fileMode === "all" || fileMode === focus?.side ? focus : {side:fileMode}),
+          fileMode, value => {
+            fileMode = value;
+            share({ file:file.path, focus:selectionFor(value) });
+            draw();
+          }),
+        sourceLink(file, focus),
         agentControls({ file:file.path, focus }));
-      const body = diffRows(file, focus);
+      const body = diffRows(file, focus?.line ? focus : null);
       return box("columns", menu, box("panel wide", tools, noteEditor(file.path, false),
         skipped.has(file.path) && box("notice", skipped.get(file.path)),
         file.old_path && file.old_path !== file.path && box("notice path", "原路径 " + file.old_path),
@@ -1381,7 +1388,7 @@
       const a = finding?.anchor || focus;
       return {
         head:revision.head, moduleId:c?.module || moduleId || (node ? undefined : group?.id),
-        ...((node || scenario) && { snapshot:data.snapshot_id }),
+        ...((node || scenario || file) && { snapshot:data.snapshot_id }),
         ...(node && { nodeId:node.id, mode }),
         changeId:c?.id, findingId:finding?.id, scenarioId:scenario?.id,
         file:a?.file || file, side:a?.side, line:a?.line
@@ -1470,8 +1477,8 @@
         }
         if (host?.preview) confirm.disabled = true;
         const target = { repo:revision.repo, snapshot:data.snapshot_id, ...ref };
+        if (scope.scenario || ref.side === "old") target.mergeBase = revision.merge_base;
         if (scope.scenario) {
-          target.mergeBase = revision.merge_base;
           target.scenario = scenarioContext(data, scope.scenario);
         }
         if (scope.node) {

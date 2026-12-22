@@ -111,6 +111,17 @@ class ViewerTest(unittest.TestCase):
                 click(".risk-node")
                 click("article .link.path")
                 self.assertIn("LoadOrStore", browser("get", "text", ".line.highlight"))
+                for view, side, line in [("old", "old", None), ("all", "new", 19)]:
+                    browser("select", 'select[aria-label="代码视图"]', view)
+                    click(".wide .pad .btn:last-child")
+                    request = json.loads(browser("get", "value", "dialog textarea[readonly]").splitlines()[-1])
+                    self.assertEqual(request["file"], "billing/refund.go")
+                    self.assertEqual((request["side"], request.get("line")), (side, line))
+                    if view == "old":
+                        self.assertEqual(request["mergeBase"], "a" * 40)
+                        self.assertNotIn("line", request)
+                    click("dialog button:first-child")
+                self.assertIn("LoadOrStore", browser("get", "text", ".line.highlight"))
                 click(".wide .pad button.link")
                 self.assertIn("反例检查", browser("get", "text", "article"))
             finally:
