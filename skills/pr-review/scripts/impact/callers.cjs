@@ -1,0 +1,131 @@
+// Use a trusted TypeScript installation. Never load tsconfig, plugins or code
+// from a reviewed checkout. Every module the compiler can see is in files.
+const ts = require(process.argv[2]);
+const { files, ranges } = JSON.parse(require("node:fs").readFileSync(0, "utf8"));
+const sources = new Map(Object.entries(files).map(([name, body]) => ["/" + name, body]));
+const options = {
+  noEmit: true, noLib: true, types: [], allowJs: true, checkJs: true,
+  target: ts.ScriptTarget.Latest, jsx: ts.JsxEmit.Preserve,
+  module: ts.ModuleKind.ESNext,
+  moduleResolution: ts.ModuleResolutionKind.Node10 ?? ts.ModuleResolutionKind.NodeJs,
+};
+const host = {
+  fileExists: name => sources.has(name),
+  readFile: name => sources.get(name),
+  getSourceFile: (name, version) => sources.has(name)
+    ? ts.createSourceFile(name, sources.get(name), version, true) : undefined,
+  getDefaultLibFileName: () => "/lib.d.ts",
+  getCurrentDirectory: () => "/",
+  getCanonicalFileName: name => name,
+  useCaseSensitiveFileNames: () => true,
+  getNewLine: () => "\n",
+  writeFile: () => { throw new Error("unexpected emit"); },
+};
+
+const program = ts.createProgram([...sources.keys()], options, host);
+const checker = program.getTypeChecker();
+const report = { calls: [], invalid: 0 };
+const byFile = new Map();
+for (const r of ranges) {
+  if (!byFile.has(r.file)) byFile.set(r.file, []);
+  byFile.get(r.file).push(r);
+}
+const valid = program.getSourceFiles().filter(file => {
+  if (file.isDeclarationFile) return false;
+  if (!program.getSyntacticDiagnostics(file).length) return true;
+  report.invalid++;
+  return false;
+});
+
+const lineAt = (file, token) => file.getLineAndCharacterOfPosition(token).line + 1;
+function changes(node) {
+  const file = node.getSourceFile();
+  const anchors = byFile.get(file.fileName.slice(1)) || [];
+  const start = lineAt(file, node.getStart(file));
+  const end = lineAt(file, node.end - 1);
+  return [...new Set(anchors.filter(r => r.start <= end && r.end >= start).map(r => r.change))];
+}
+
+function owner(fn) {
+  if (ts.isArrowFunction(fn) || ts.isFunctionExpression(fn)) {
+    if (ts.isVariableDeclaration(fn.parent) || ts.isPropertyDeclaration(fn.parent)
+       || ts.isPropertyAssignment(fn.parent)) return fn.parent;
+  }
+  return fn;
+}
+
+function label(fn) {
+  const def = owner(fn);
+  const name = def.name?.getText() || (ts.isConstructorDeclaration(fn) ? "constructor" : "<anonymous>");
+  const container = def.parent;
+  if (ts.isClassLike(container) && container.name) return container.name.text + "." + name;
+  if (ts.isObjectLiteralExpression(container) && ts.isVariableDeclaration(container.parent)) {
+    return container.parent.name.getText() + "." + name;
+  }
+  return name;
+}
+
+// Index actual declarations, not just names. Imports, overloads, methods and
+// assigned arrows may have multiple equivalent declaration forms.
+const targets = new Map();
+const methods = new Map();
+function index(node) {
+  if (ts.isFunctionLike(node) && node.body) {
+    const def = owner(node);
+    if (def.name && (ts.isMethodDeclaration(def) || ts.isPropertyDeclaration(def))) {
+      const name = def.name.getText();
+      methods.set(name, methods.has(name) ? null : node);
+    }
+    const ids = changes(def);
+    if (ids.length) {
+      const target = { name: label(node), ids };
+      targets.set(node, target);
+      targets.set(def, target);
+    }
+  }
+  ts.forEachChild(node, index);
+}
+valid.forEach(index);
+
+function resolve(call, expression) {
+  const direct = targets.get(checker.getResolvedSignature(call)?.declaration);
+  if (direct) return { target: direct, confidence: "resolved" };
+  let symbol = checker.getSymbolAtLocation(expression);
+  if (symbol?.flags & ts.SymbolFlags.Alias) symbol = checker.getAliasedSymbol(symbol);
+  for (const decl of symbol?.declarations || []) {
+    const target = targets.get(decl);
+    if (target) return { target, confidence: "resolved" };
+  }
+  if (!symbol && ts.isPropertyAccessExpression(expression)) {
+    const receiver = checker.getTypeAtLocation(expression.expression);
+    const target = targets.get(methods.get(expression.name.text));
+    if (target && (receiver.flags & ts.TypeFlags.Any)) {
+      return { target, confidence: "inferred" };
+    }
+  }
+}
+
+function visit(node, container) {
+  if (ts.isFunctionLike(node) && node.body) container = node;
+  let expr;
+  if (ts.isCallExpression(node) || ts.isNewExpression(node)) expr = node.expression;
+  if (ts.isJsxSelfClosingElement(node) || ts.isJsxOpeningElement(node)) expr = node.tagName;
+  if (expr) {
+    const match = resolve(node, expr);
+    if (match) {
+      const file = node.getSourceFile();
+      const site = ts.isPropertyAccessExpression(expr) ? expr.name : expr;
+      for (const change of match.target.ids) {
+        report.calls.push({
+          caller: container ? label(container) : "<module>",
+          file: file.fileName.slice(1), line: lineAt(file, site.getStart(file)),
+          changed: changes(container ? owner(container) : node).length > 0,
+          callee: match.target.name, confidence: match.confidence, change,
+        });
+      }
+    }
+  }
+  ts.forEachChild(node, child => visit(child, container));
+}
+for (const source of valid) visit(source, null);
+process.stdout.write(JSON.stringify(report));

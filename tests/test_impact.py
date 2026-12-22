@@ -110,3 +110,56 @@ func foo(x missingType) {
             files, skipped = impact._source_files(self.repo, rev, set(), (".go",), env)
             self.assertEqual(files, {"x.go": "package a"})
             self.assertGreaterEqual(skipped, 1)
+
+    def test_typescript_compiler_api(self):
+        try:
+            impact._typescript(self.repo, impact._environment(self.repo))
+        except FileNotFoundError:
+            self.skipTest("requires Node and a trusted TypeScript compiler")
+        self.write("lib/ledger.ts", """export const update = <T>(value: T) => value;
+export class Store {
+    save() { return update(5); }
+}
+export function test(x: number): number;
+export function test(x: any) { return x; }
+""")
+        self.write("Form.tsx", """export function Form() { return <div/>; }
+""")
+        self.write("page.tsx", """import {Store, update as alias, test} from './lib/ledger.js';
+import {Form} from './Form';
+class Other { save() {} }
+export function run(x: any) {
+   new Store().save();
+   new Other().save();
+   x.save();
+   alias('test');
+   test(5);
+   return <Form />;
+}
+""")
+        self.write("task.js", """import {update} from './lib/ledger.js';
+export const task = () => update(42);
+throw Error('never executed');
+""")
+        self.write("node_modules/typescript/index.js", "throw Error('untrusted module');")
+        self.write("tsconfig.json", '{"compilerOptions":{"plugins":[{"name":"unsafe"}]}}')
+        changes = [change("update", "lib/ledger.ts", 1), change("save", "lib/ledger.ts", 3),
+                   change("test", "lib/ledger.ts", 6), change("form", "Form.tsx", 1)]
+        records, notes = impact.analyze(self.repo, self.commit(), changes)
+        self.assertEqual([(r["caller"], r["line"], r["change"], r["changed"]) for r in records],
+                         [("Store.save", 3, "update", True), ("run", 5, "save", False),
+                          ("run", 8, "update", False), ("run", 9, "test", False),
+                          ("run", 10, "form", False), ("task", 2, "update", False)], notes)
+        self.assertTrue(all(r["confidence"] == "resolved" for r in records))
+        self.write("page.tsx", "function test(x:any) { x.save(); }")
+        self.write("broken.ts", "let ; =")
+        records, notes = impact.analyze(self.repo, "WORKTREE", changes, include_untracked=True)
+        self.assertEqual([r["confidence"] for r in records if r["file"] == "page.tsx"], ["inferred"])
+        self.assertIn("语法错误", " ".join(notes))
+
+    def test_reject_compiler_from_checkout(self):
+        self.write("typescript.js", "throw Error('untrusted code');")
+        with mock.patch.dict(os.environ, {"PR_REVIEW_TYPESCRIPT": str(self.repo / "typescript.js")}):
+            calls, notes = impact.analyze(self.repo, "WORKTREE", [change("a", "file.ts", 1)])
+        self.assertFalse(calls)
+        self.assertIn("未运行", notes[0])
