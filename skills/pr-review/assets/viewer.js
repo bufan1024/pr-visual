@@ -260,6 +260,32 @@
       const name = where(a) + (a.side === "old" ? " · 改前" : " · 改后");
       return paths.has(a.file) ? button(name, () => openFile(a.file, a), "link path") : span("path", name);
     }
+    // Keep the graph and current selection mounted while inspecting the patch.
+    function nodeCode(change, mode) {
+      const anchors = change.anchors.filter(a => mode === "compare" ||
+        a.side === (mode === "before" ? "old" : "new"));
+      if (!anchors.length) return box("secondary", "该版本没有补丁定位。");
+      const body = box("inline-patch");
+      const show = index => {
+        const a = anchors[index];
+        const rows = paths.get(a.file).rows;
+        const pos = rows.findIndex(r => r[a.side] === a.line);
+        const end = Math.min(pos + 20, pos + (a.end_line || a.line) - a.line);
+        // Stay within the selected hunk and include nearby additions and deletions.
+        let lo = pos, hi = end;
+        while (lo > 0 && lo > pos - 4 && rows[lo-1].kind !== "hunk") lo--;
+        while (hi + 1 < rows.length && hi < end + 4 && rows[hi+1].kind !== "hunk") hi++;
+        body.replaceChildren(diffRows({ rows:rows.slice(lo, hi+1) }, a, true),
+          button("查看完整 Diff →", () => openFile(a.file, a), "link"));
+      };
+      const options = anchors.map((a,i) => [String(i), (a.side === "old" ? "改前 " : "改后 ") + where(a)]);
+      const picker = select("选择代码位置", options, "0", i => show(Number(i)));
+      const panel = el("details", "node-code", el("summary", "link", "查看节点代码", span("count", anchors.length)),
+        picker, body);
+      panel.ontoggle = () => { if (panel.open && !body.childElementCount) show(0); };
+      return panel;
+    }
+
     function sourceRefs(change, mode = "compare") {
       const refs = list(change?.source_refs).filter(r => mode === "compare" ||
         r.side === (mode === "before" ? "old" : "new"));
@@ -390,7 +416,7 @@
           code.append(expand);
         }
       }
-      if (target) afterDraw = () => requestAnimationFrame(() => {
+      if (target && !delta) afterDraw = () => requestAnimationFrame(() => {
         target.tabIndex = -1;
         target.focus({preventScroll:true});
         target.scrollIntoView({block:"center"});
@@ -635,8 +661,7 @@
             el("strong", "", c.title),
             mode !== "after" && box("", span("eyebrow", "改动前"), el("p", "", c.before)),
             mode !== "before" && box("", span("eyebrow", "改动后"), el("p", "", c.after)),
-            box("row", list(c.anchors).filter(a => mode === "compare" ||
-              a.side === (mode === "before" ? "old" : "new")).map(evidence)),
+            nodeCode(c, mode),
             sourceRefs(c, mode)) :
             box("secondary", "该节点仅提供流程上下文。"),
           ...(c && list(data.impact).some(a => a.change === n.change) ?

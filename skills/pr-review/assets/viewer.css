@@ -292,3 +292,12 @@ dialog.agent { width:min(540px,94%); max-height:90vh; overflow:auto; padding:22p
   .mcp-inline .node-detail { display:contents }
   .mcp-inline .node-detail > :not(:first-child) { grid-column:1/-1; margin:0 }
 }
+
+.node-code .count { margin-left:7px }
+.node-code select { margin-block:10px; font-size:12px }
+.inline-patch .code { max-height:315px; border:1px solid var(--edge); border-radius:6px; margin-bottom:8px }
+.inline-patch .line { grid-template-columns:3.5em 3.5em 1.4em 1fr; font-size:11px }
+.node-panel { min-width:0 }
+@media(min-width:851px) {
+  .graph-grid:has(.node-code[open]) { grid-template-columns:minmax(0,1fr) minmax(340px,42%) }
+}
