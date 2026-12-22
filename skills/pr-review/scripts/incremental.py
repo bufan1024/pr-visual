@@ -70,6 +70,11 @@ def _head_diff(repo, previous_head, rev, paths):
         return {"patch_note": "无法读取完整的两轮补丁，请对照上轮与本轮提交。"}
 
 
+def resolved_ids(report):
+    return {key for record in report.get("coverage", {}).get("checks", [])
+            if record.get("passed") is True for key in record.get("resolves", [])}
+
+
 def compare(previous, current, *, repo=None):
     if _source(previous) != _source(current):
         raise ValueError("reviews must cover the same PR or local repository and review mode")
@@ -82,8 +87,7 @@ def compare(previous, current, *, repo=None):
     # Pending issues can span skipped files or multiple reviews. Keep their
     # original coordinates, never reinterpret them at an intervening head.
     prior = previous.get("incremental", {})
-    resolved = {key for record in previous.get("coverage", {}).get("checks", [])
-                for key in record.get("resolves", [])}
+    resolved = resolved_ids(previous)
     pending = {}
     for item in prior.get("absent", []):
         if item["id"] in resolved:

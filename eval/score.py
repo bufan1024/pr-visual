@@ -6,6 +6,7 @@ import sys
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent / 'skills/pr-review/scripts'))
+from incremental import resolved_ids
 from validate_review import validate
 
 
@@ -74,7 +75,7 @@ def evaluate(paths):
         by_head[case['head']] = key, report
     for key, report in by_head.values():
         prior_key, _ = by_head.get(report.get('incremental', {}).get('previous_head'), (None, None))
-        resolved = {i for check in report['coverage'].get('checks', []) for i in check.get('resolves', [])}
+        resolved = resolved_ids(report)
         prior = rows.get(prior_key, {}).get('findings', {})
         rows[key]['verified_fixes'] = [i for i in expected[key]['resolved'] if prior.get(i) in resolved]
         rows[key]['unconfirmed_fixes'] = sorted(set(expected[key]['resolved']) - set(rows[key]['verified_fixes']))

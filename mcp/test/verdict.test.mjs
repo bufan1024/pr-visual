@@ -42,6 +42,8 @@ test('verified blockers take precedence and unresolved prior findings need a res
   }
   review.findings = [{ origin: 'dismissed' }];
   assert.equal(reviewVerdict(review).state, 'manual');
-  review.coverage.checks[0].resolves = ['old'];
+  review.coverage.checks.push({ id: 'legacy', resolves: ['old'] });
+  assert.equal(reviewVerdict(review).state, 'manual');
+  review.coverage.checks[1].passed = true;
   assert.equal(reviewVerdict(review).state, 'consider');
 });
