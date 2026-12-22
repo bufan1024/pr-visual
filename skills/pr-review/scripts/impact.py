@@ -18,7 +18,7 @@ _LIMIT_FILES = 3000
 _LIMIT_BYTES = 24 * 1024 * 1024
 _LIMIT_SOURCE = 1024 * 1024
 TS_JS_SUFFIXES = (".ts", ".tsx", ".js", ".jsx", ".mts", ".cts", ".mjs", ".cjs")
-SUPPORTED_SUFFIXES = (".go", ".py", *TS_JS_SUFFIXES)
+SUPPORTED_SUFFIXES = (".go", ".py", ".java", *TS_JS_SUFFIXES)
 _SKIP_DIRS = {".git", "node_modules", "vendor", ".next", ".yarn"}
 
 
@@ -128,6 +128,12 @@ def _source_files(repo, revision, paths, suffixes, env, include_untracked=False)
 
 def _python(repo, env):
     return [sys.executable, "-I", str(_HELPERS / "callers.py")]
+
+
+def _java(repo, env):
+    for name in ("CLASSPATH", "JAVA_TOOL_OPTIONS", "JDK_JAVA_OPTIONS", "_JAVA_OPTIONS"):
+        env.pop(name, None)
+    return [sys.executable, "-I", str(_HELPERS / "java_calls.py"), _tool("java", repo, env)]
 
 
 def _go(repo, env):
@@ -245,6 +251,8 @@ def analyze(repo: Path, revision: str, changes: list[dict], *, side: str = "new"
     analyzers = [
         ("Python", (".py",), _python, "需 Python 3.10+",
          "支持模块函数、显式导入和类内调用。动态派发、嵌套函数及自定义导入路径可能遗漏。"),
+        ("Java", (".java",), _java, "需本机安装 JDK 17+",
+         "仅关联快照内的方法声明，未加载项目依赖。动态派发、反射和构造调用可能遗漏。"),
         ("Go", (".go",), _go, "需本机安装 Go 1.20+",
          "使用本仓 AST 与类型信息，未加载外部依赖或筛选构建标签。接口派发可能遗漏。"),
         ("TypeScript/JS", TS_JS_SUFFIXES,
