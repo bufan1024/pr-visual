@@ -45,6 +45,8 @@ For high-risk flows or explicit requests for a second opinion, follow [the indep
 
 ## 5. Deliver evidence
 
+Only mark a check `passed: true` if its expected behavior was verified. A defect reproduced successfully still failed the expected behavior. Explain gaps and blockers. The report's recommendation provides review guidance and grants no authority to approve or merge.
+
 Read [the analysis contract](references/review-schema.md) and author `$D/analysis.json`. Account for every file once. Keep verified findings separate from questions, pre-existing issues and discarded hypotheses. Describe concrete triggers and effects. Do not invent defects to populate a section.
 
 ```sh

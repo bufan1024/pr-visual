@@ -159,7 +159,9 @@ def validate(data, *, building=False):
         check(record["revision"] == expected, "check revision does not match reviewed version")
         check(("test" in record) != ("run_id" in record), "check requires exactly one test or run_id")
         text(record["test"] if "test" in record else record["run_id"])
+        check(isinstance(record.get("passed", False), bool), "passed must be a boolean")
         if "resolves" in record:
+            check(record.get("passed") is not False, "failed checks cannot resolve findings")
             check(building or "incremental" in data, "resolves requires a previous review")
             check(array(record["resolves"]), "resolves requires a previous finding ID")
 

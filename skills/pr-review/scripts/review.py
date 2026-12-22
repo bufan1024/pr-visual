@@ -22,7 +22,8 @@ def shell(data=None):
     js = "\n".join((ASSETS / name).read_text(encoding="utf-8")
                    for name in ("scenario-context.cjs", "viewer.js"))
     # Inline upstream libraries and their license texts. There is no CDN dependency.
-    scripts = []
+    verdict = (ASSETS / "verdict.cjs").read_text(encoding="utf-8")
+    scripts = [f"<script>{verdict}</script>"]
     for name, file in (("cytoscape", "cytoscape-3.33.4.min.js"),
                        ("dagre", "dagre-0.8.5.min.js")):
         vendor = ASSETS / "vendor"

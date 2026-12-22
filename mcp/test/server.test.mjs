@@ -42,6 +42,7 @@ test('stdio serves one trusted app and a validated refund report', async t => {
   const show = report_id => client.callTool({ name: 'show_review', arguments: { report_id } });
   const result = await show('refund');
   assert.ok(!result.isError, result.content[0]?.text);
+  assert.match(result.content[0].text, /建议先修改/);
   assert.equal(result._meta.review.version, 2);
   assert.ok(result._meta.review.files.length);
   assert.equal(result.structuredContent.head, result._meta.review.revision.head);

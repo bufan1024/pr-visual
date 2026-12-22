@@ -1,4 +1,5 @@
 import { parseArgs } from 'node:util';
+import reviewVerdict from '../skills/pr-review/assets/verdict.cjs';
 import { buildSync } from 'esbuild';
 import { McpServer } from '@modelcontextprotocol/server';
 import { StdioServerTransport } from '@modelcontextprotocol/server/stdio';
@@ -50,11 +51,13 @@ for (const mode of modes) {
 async function showReview({ report_id }) {
   try {
     const review = readReview(dir, report_id);
+    const verdict = reviewVerdict(review);
     const visible = review.findings.filter(f => f.origin !== 'dismissed');
     const { title, summary, revision: { head } } = review;
     return {
       content: [{ type: 'text', text: [
         [title, head].join(' · '), summary,
+        [verdict.label, ...verdict.reasons].join(' · '),
         ...visible.slice(0, 8).map(f => f.id + ' · ' + f.severity + ' · ' + f.title),
         'Open the local HTML report for the full diff and evidence.',
       ].join('\n') }],
@@ -91,6 +94,7 @@ function evidenceFor(review, finding_id) {
     finding_id, severity: finding.severity, origin: finding.origin,
     verification: missing ? 'unverified' : finding.verification,
     ...(record && { check: { revision: record.revision, result: excerpt(record.result, 500),
+      ...(typeof record.passed === 'boolean' && { passed: record.passed }),
       ...(record.test ? { test: excerpt(record.test, 200) } : { run_id: excerpt(record.run_id, 200) }) } }),
     title: excerpt(finding.title, 200), summary: excerpt(finding.summary, 1000),
     evidence: finding.evidence.slice(0, 8).map(item => excerpt(item, 500)),
