@@ -12,6 +12,48 @@ from test_render import CLI, ROOT
 
 @unittest.skipUnless(os.environ.get("PR_VISUAL_BROWSER") == "1", "requires agent-browser and Chromium")
 class ViewerTest(unittest.TestCase):
+    def test_coverage_denominators_and_module_filter(self):
+        from collect_diff import file_record, snapshot
+        from review import shell
+        from test_validation import fixture
+        from validate_review import validate
+
+        data = fixture()
+        data["files"].extend([file_record("new.txt", "new.txt", "added", "@@ -0,0 +1 @@\n+x"),
+                              file_record("img", "img", "binary", "", reason="binary")])
+        data["snapshot_id"] = snapshot(data["revision"], data["files"], data["original_title"])["snapshot_id"]
+        data["coverage"]["reviewed"].append("new.txt")
+        data["coverage"]["skipped"].append(dict(file="img", reason="binary"))
+        data["modules"].append(dict(id="other", title="Other", summary="Other", files=["new.txt", "img"]))
+        data["changes"].append({**data["changes"][0], "id": "no-case"})
+        data["coverage"]["checks"] = [dict(id="one", revision=data["revision"]["head"],
+                                            test="sample", result="synthetic")]
+        data["scenarios"][0].update(verification="reproduced", check_id="one")
+        session = "coverage-" + uuid4().hex[:10]
+
+        def browser(*args):
+            return subprocess.check_output(["agent-browser", "--session", session, *args],
+                                           text=True, timeout=30).strip()
+
+        def counts():
+            return [browser("get", "text", f".measure:nth-child({i}) strong") for i in range(1, 5)]
+
+        with tempfile.TemporaryDirectory() as tmp:
+            page = Path(tmp) / "report.html"
+            page.write_text(shell(validate(data)), encoding="utf-8")
+            try:
+                browser("--allow-file-access", "open", "about:blank")
+                browser("open", page.as_uri())
+                self.assertEqual(counts(), ["2/3", "1/2", "1/2", "1/3"])
+                browser("select", 'select[aria-label="业务模块"]', "other")
+                self.assertEqual(counts(), ["1/2", "0/1", "—", "—"])
+                for selector in [".review-coverage summary", ".review-coverage .file:nth-child(3) button"]:
+                    browser("scrollintoview", selector)
+                    browser("click", selector)
+                self.assertIn("img", browser("get", "text", ".wide .pad"))
+            finally:
+                browser("close")
+
     def test_follow_up_is_scoped_to_the_active_scenario(self):
         session = "pr-visual-" + uuid4().hex[:10]
 
