@@ -538,6 +538,7 @@
     const graphNames = new Map([["added","+ 新增"],["modified","~ 修改"],
       ["removed","− 删除"],["unchanged","关联"]]);
     let version = "compare", currentNode, selectedStep;
+    let graphScope = "all", foldSteps = false;
     function graphView() {
       if (!nodes.length) return empty("本次审查没有提供流程图。");
       return graphPanel(shownScenarios().includes(selectedScenario) ? selectedScenario : null, false);
@@ -571,23 +572,45 @@
       }
       return { rows, byIndex:!scores };
     }
+    function foldableSteps(batch, links, before, after) {
+      const next = new Map(batch.map(n => [n.id, []]));
+      const incoming = new Map(batch.map(n => [n.id, 0]));
+      const keep = new Set([before[0], before.at(-1), after[0], after.at(-1)]);
+      for (const edge of links) {
+        next.get(edge.from).push(edge.to);
+        incoming.set(edge.to, incoming.get(edge.to) + 1);
+        if (edge.status !== "unchanged" || edge.inferred) {
+          keep.add(edge.from);
+          keep.add(edge.to);
+        }
+      }
+      const linear = new Set(batch.filter(n => !n.change && n.status === "unchanged" &&
+        !keep.has(n.id) && incoming.get(n.id) === 1 && next.get(n.id).length === 1).map(n => n.id));
+      // Only fold nodes reached by the topological walk. Cycles are left intact.
+      const queue = batch.filter(n => !incoming.get(n.id)).map(n => n.id);
+      for (const id of queue) {
+        for (const to of next.get(id)) {
+          incoming.set(to, incoming.get(to) - 1);
+          if (!incoming.get(to)) queue.push(to);
+        }
+      }
+      return new Set(queue.filter(id => linear.has(id)));
+    }
     function graphPanel(s, compact) {
       const parallel = version === "parallel";
       const modes = [["before","改动前"], ["after","改动后"], ["compare","差异对比"], ["parallel","并排对比"]];
       const show = item => parallel || version === "compare" || item.status !== (version === "before" ? "added" : "removed");
-      const visible = nodes.filter(show);
+      const allNodes = nodes.filter(show);
+      const allEdges = edges.filter(show);
       const before = version !== "after" ? list(s?.before_path) : [];
       const after = version !== "before" ? list(s?.after_path) : [];
       const route = new Set([...before, ...after]);
-      const filter = !route.size && group;
-      const ids = new Map(visible.map((n, i) => [n.id, "n" + i]));
-      const subEdges = edges.filter(e => show(e) && ids.has(e.from) && ids.has(e.to));
       let ambiguous = false;
       function pathEdges(order, choices, excluded) {
         const used = [];
         for (let i = 1; i < order.length; i++) {
           const key = choices?.[i - 1];
-          const matches = subEdges.filter(e => e.from === order[i-1] && e.to === order[i] &&
+          const matches = allEdges.filter(e => e.from === order[i-1] && e.to === order[i] &&
             e.status !== excluded && (key == null || e.id === key));
           if (matches.length === 1) used[i] = matches[0];
           else ambiguous = true;
@@ -597,10 +620,27 @@
       const oldLinks = pathEdges(before, s?.before_edges, "added");
       const newLinks = pathEdges(after, s?.after_edges, "removed");
       const oldEdges = new Set(oldLinks), newEdges = new Set(newLinks);
+      const moduleChanges = new Set(changes.filter(c => group && c.module === group.id).map(c => c.id));
+      const core = new Set(allNodes.filter(n => moduleChanges.has(n.change)).map(n => n.id));
+      const nearby = new Set(core);
+      for (const edge of allEdges) {
+        if (core.has(edge.from)) nearby.add(edge.to);
+        if (core.has(edge.to)) nearby.add(edge.from);
+      }
+      const focusRoute = !parallel && graphScope === "route" && route.size > 0;
+      const focusModule = !parallel && graphScope === "module" && core.size > 0;
+      const scope = focusRoute ? route : focusModule ? nearby : null;
+      const folded = parallel || focusModule ? new Set() : foldableSteps(allNodes, allEdges, before, after);
+      if (focusRoute) for (const id of folded) if (!route.has(id)) folded.delete(id);
+      const visible = allNodes.filter(n => (!scope || scope.has(n.id)) && (!foldSteps || !folded.has(n.id)));
+      const ids = new Map(visible.map((n, i) => [n.id, "n" + i]));
+      // Never connect the two sides of a gap. Render only edges present in the source.
+      const subEdges = allEdges.filter(e => ids.has(e.from) && ids.has(e.to) &&
+        (!focusRoute || oldEdges.has(e) || newEdges.has(e)));
       const byId = new Map(visible.map(n => [n.id, n]));
       const nodeName = id => byId.get(id)?.label || id;
-      const marked = n => (!route.size || route.has(n.id)) &&
-        (!filter || changes.some(c => c.module === group.id && c.id === n.change));
+      const marked = n => focusModule ? core.has(n.id) :
+        route.size ? route.has(n.id) : !core.size || core.has(n.id);
       const linked = n => n?.change && changes.find(c => c.id === n.change);
       const onPath = n => route.has(n.id) || (!s?.before_path?.length && !s?.after_path?.length &&
         n.change && s?.changes?.includes(n.change));
@@ -717,11 +757,38 @@
         visible.find(n => marked(n) && defects(n).length) ||
         visible.find(n => marked(n) && linked(n)) || visible.find(marked) || visible[0];
       choose(initial.id, false, false);
-      const path = (title, order) => order.length > 0 &&
-        box("row path-steps", span("secondary", title), order.map((id,i) =>
-          button((i ? "→ " : "") + nodeName(id), () => choose(id), "link")));
+      const restore = () => { graphScope = "all"; foldSteps = false; draw(); };
+      const focus = name => () => {
+        graphScope = graphScope === name ? "all" : name;
+        foldSteps = false;
+        draw();
+      };
+      const hidden = allNodes.length - visible.length, omitted = allEdges.length - subEdges.length;
+      const filters = box("row key",
+        route.size > 0 && choice("只看场景路径", focusRoute, focus("route"), "btn"),
+        core.size > 0 && choice("聚焦模块及相邻步骤", focusModule, focus("module"), "btn"),
+        folded.size > 0 && choice(foldSteps ? "展开未变步骤" : "折叠未变步骤",
+          foldSteps, () => { foldSteps = !foldSteps; draw(); }, "btn"),
+        (focusRoute || focusModule || foldSteps && folded.size > 0) && button("还原全图", restore, "link"),
+        (hidden > 0 || omitted > 0) && span("secondary", "已隐藏 " + hidden + " 个节点、" + omitted + " 条连线，仅展示原有连线。"));
+      function path(title, order) {
+        if (!order.length) return null;
+        const steps = [];
+        for (let i = 0; i < order.length;) {
+          const id = order[i];
+          if (ids.has(id)) {
+            steps.push(button((i && ids.has(order[i - 1]) ? "→ " : "") + nodeName(id), () => choose(id), "link"));
+            i++;
+          } else {
+            const start = i;
+            while (i < order.length && !ids.has(order[i])) i++;
+            steps.push(button("展开 " + (i - start) + " 步", restore, "kind"));
+          }
+        }
+        return box("row path-steps", span("secondary", title), steps);
+      }
       const panel = box("panel graph" + (compact ? " compact" : ""),
-        toolbar, strip, path("改前", before), path("改后", after),
+        toolbar, filters.childElementCount > 0 && filters, strip, path("改前", before), path("改后", after),
         ambiguous && box("notice", "此路径存在多个同起终点的分支，旧报告未指明条件，已省略该段高亮。"),
         box("graph-grid", area, box("node-panel", picker, detail)), readable);
       afterDraw = () => {
@@ -736,7 +803,7 @@
           const risk = severity ? "\n" + severity : "";
           const title = [...n.label].length > 14 ? [...n.label].slice(0, 13).join("") + "…" : n.label;
           return {data:{id:ids.get(n.id), nodeId:n.id, title:title + risk},
-            classes:[n.status, marked(n) ? "" : "muted"].join(" ")};
+            classes:[n.status, focusModule || marked(n) ? "" : "muted"].join(" ")};
         });
         for (const e of subEdges) {
           const oldPath = oldEdges.has(e), newPath = newEdges.has(e);
