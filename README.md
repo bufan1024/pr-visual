@@ -41,6 +41,8 @@ python3 -I skills/pr-review/scripts/review.py render --input examples/refund.jso
 python3 -m unittest discover -s tests
 ```
 
+本机已有 agent-browser 和 Chromium 时，设置 `PR_VISUAL_BROWSER=1` 再运行上述命令，会额外验证退款报告的场景切换、追问内容和代码跳转。
+
 [审查规则](skills/pr-review/SKILL.md)说明如何采集快照、使用当前 Agent 审查，再按[数据格式](skills/pr-review/references/review-schema.md)生成报告。输入和输出默认留在本地，审查代码仍受所选 Agent 的数据处理设置约束。
 
 ### 自己的审查记录
