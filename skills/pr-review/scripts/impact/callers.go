@@ -22,13 +22,19 @@ type span struct {
 type report struct {
 	Invalid int    `json:"invalid"`
 	Calls   []edge `json:"calls"`
+	Limited bool   `json:"limited,omitempty"`
+}
+
+type site struct {
+	Caller string `json:"caller"`
+	File   string `json:"file"`
+	Line   int    `json:"line"`
 }
 
 type edge struct {
-	Caller     string `json:"caller"`
+	site
+	Via        *site  `json:"via,omitempty"`
 	Callee     string `json:"callee"`
-	File       string `json:"file"`
-	Line       int    `json:"line"`
 	Change     string `json:"change"`
 	Start      int    `json:"start"`
 	End        int    `json:"end"`
@@ -181,11 +187,25 @@ func main() {
 			}
 		}
 	}
-	for _, file := range files {
+	type hop struct {
+		target *types.Func
+		change string
+		via    site
+	}
+	intermediates := map[*types.Func][]hop{}
+	indirectCount := 0
+	scan := func(file *ast.File, indirect bool) {
 		var parent *ast.FuncDecl
+		var closureEnd token.Pos
 		ast.Inspect(file, func(n ast.Node) bool {
+			if result.Limited {
+				return false
+			}
 			if d, ok := n.(*ast.FuncDecl); ok {
 				parent = d
+			}
+			if literal, ok := n.(*ast.FuncLit); ok && literal.End() > closureEnd {
+				closureEnd = literal.End()
 			}
 			call, ok := n.(*ast.CallExpr)
 			if !ok {
@@ -200,6 +220,15 @@ func main() {
 			confidence := "resolved"
 			if fn != nil {
 				fn = fn.Origin()
+				if recv := fn.Type().(*types.Signature).Recv(); recv != nil && len(methods[name.Name]) == 1 {
+					if iface, ok := recv.Type().Underlying().(*types.Interface); ok {
+						candidate := methods[name.Name][0]
+						t := candidate.Type().(*types.Signature).Recv().Type()
+						if types.Implements(t, iface) || types.Implements(types.NewPointer(t), iface) {
+							fn, confidence = candidate, "inferred"
+						}
+					}
+				}
 			} else if obj == nil && sel != nil && len(methods[name.Name]) == 1 {
 				if x, ok := sel.X.(*ast.Ident); ok {
 					if _, pkg := w.info.Uses[x].(*types.PkgName); pkg {
@@ -209,29 +238,57 @@ func main() {
 				fn = methods[name.Name][0]
 				confidence = "inferred"
 			}
-			if len(targets[fn]) == 0 {
+			if (!indirect && len(targets[fn]) == 0) || (indirect && (confidence != "resolved" || len(intermediates[fn]) == 0)) {
 				return true
 			}
 			caller := file.Name.Name + ".<init>"
+			var outer *types.Func
 			var owner ast.Node = call
 			if parent != nil && call.End() <= parent.End() {
 				caller = file.Name.Name + "." + parent.Name.Name
 				if f, ok := w.info.Defs[parent.Name].(*types.Func); ok {
 					caller = f.FullName()
+					outer = f.Origin()
 				}
 				owner = parent
 			}
-			site := w.fset.PositionFor(name.Pos(), false)
-			for _, id := range targets[fn] {
-				result.Calls = append(result.Calls, edge{
-					Caller: caller, Callee: fn.FullName(), File: site.Filename, Line: site.Line,
-					Change: id, Confidence: confidence,
-					Start: w.fset.PositionFor(owner.Pos(), false).Line,
-					End:   w.fset.PositionFor(owner.End(), false).Line,
-				})
+			pos := w.fset.PositionFor(name.Pos(), false)
+			record := edge{site: site{caller, pos.Filename, pos.Line}, Confidence: confidence,
+				Start: w.fset.PositionFor(owner.Pos(), false).Line,
+				End:   w.fset.PositionFor(owner.End(), false).Line}
+			if indirect {
+				for _, p := range intermediates[fn] {
+					if outer == fn || outer == p.target || call.Pos() < closureEnd {
+						continue
+					}
+					if indirectCount >= 1000 {
+						result.Limited = true
+						return false
+					}
+					indirectCount++
+					via := p.via
+					record.Via, record.Change, record.Callee = &via, p.change, p.target.FullName()
+					result.Calls = append(result.Calls, record)
+				}
+			} else {
+				for _, id := range targets[fn] {
+					record.Change, record.Callee = id, fn.FullName()
+					result.Calls = append(result.Calls, record)
+					if outer != nil && outer != fn && confidence == "resolved" && call.Pos() >= closureEnd {
+						intermediates[outer] = append(intermediates[outer], hop{fn, id, record.site})
+					}
+				}
 			}
 			return true
 		})
+	}
+	for _, file := range files {
+		scan(file, false)
+	}
+	if len(intermediates) > 0 {
+		for _, file := range files {
+			scan(file, true)
+		}
 	}
 	if err := json.NewEncoder(os.Stdout).Encode(result); err != nil {
 		panic(err)

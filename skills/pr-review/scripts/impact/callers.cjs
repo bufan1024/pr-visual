@@ -88,46 +88,77 @@ function index(node) {
 }
 valid.forEach(index);
 
-function resolve(call, expression) {
-  const direct = targets.get(checker.getResolvedSignature(call)?.declaration);
-  if (direct) return { target: direct, confidence: "resolved" };
+function resolve(call, expression, registry) {
+  let target = registry.get(checker.getResolvedSignature(call)?.declaration);
   let symbol = checker.getSymbolAtLocation(expression);
   if (symbol?.flags & ts.SymbolFlags.Alias) symbol = checker.getAliasedSymbol(symbol);
   for (const decl of symbol?.declarations || []) {
-    const target = targets.get(decl);
-    if (target) return { target, confidence: "resolved" };
+    target ||= registry.get(decl);
   }
-  if (!symbol && ts.isPropertyAccessExpression(expression)) {
+  if (target) {
+    // For a union the checker can return the first compatible implementation.
+    // It is not evidence of which receiver is selected at runtime.
+    const base = ts.isPropertyAccessExpression(expression) || ts.isElementAccessExpression(expression)
+      ? expression.expression : expression;
+    const type = checker.getTypeAtLocation(base);
+    if (type.isUnion() && type.types.filter(t => !(t.flags & (ts.TypeFlags.Null | ts.TypeFlags.Undefined))).length > 1) {
+      if (registry === targets) return { target, confidence: "inferred" };
+      return;
+    }
+    return { target, confidence: "resolved" };
+  }
+  // A unique method on an unknown receiver remains a hint. Never walk
+  // through that hint to derive an indirect path.
+  const method = ts.isPropertyAccessExpression(expression) ? expression.name.text :
+    ts.isElementAccessExpression(expression) && ts.isStringLiteral(expression.argumentExpression)
+      ? expression.argumentExpression.text : null;
+  if (registry === targets && !symbol && method) {
     const receiver = checker.getTypeAtLocation(expression.expression);
-    const target = targets.get(methods.get(expression.name.text));
+    const target = targets.get(methods.get(method));
     if (target && (receiver.flags & ts.TypeFlags.Any)) {
       return { target, confidence: "inferred" };
     }
   }
 }
 
-function visit(node, container) {
+const intermediates = new Map();
+let indirectCount = 0;
+function visit(node, container, indirect) {
+  if (report.limited) return;
   if (ts.isFunctionLike(node) && node.body) container = node;
   let expr;
   if (ts.isCallExpression(node) || ts.isNewExpression(node)) expr = node.expression;
   if (ts.isJsxSelfClosingElement(node) || ts.isJsxOpeningElement(node)) expr = node.tagName;
   if (expr) {
-    const match = resolve(node, expr);
+    const match = resolve(node, expr, indirect ? intermediates : targets);
     if (match) {
       const file = node.getSourceFile();
       const site = ts.isPropertyAccessExpression(expr) ? expr.name : expr;
       const scope = container ? owner(container) : node;
-      for (const change of match.target.ids) {
-        report.calls.push({
-          caller: container ? label(container) : "<module>",
-          file: file.fileName.slice(1), line: lineAt(file, site.getStart(file)),
-          start: lineAt(file, scope.getStart(file)), end: lineAt(file, scope.end - 1),
-          callee: match.target.name, confidence: match.confidence, change,
-        });
+      const location = { caller: container ? label(container) : "<module>",
+        file: file.fileName.slice(1), line: lineAt(file, site.getStart(file)) };
+      const bounds = { start: lineAt(file, scope.getStart(file)), end: lineAt(file, scope.end - 1) };
+      if (indirect) {
+        for (const { target, change, via } of match.target) {
+          if (intermediates.get(container) === match.target || targets.get(container) === target) continue;
+          if (++indirectCount > 1000) { report.limited = true; return; }
+          report.calls.push({ ...location, ...bounds, callee: target.name, change, via, confidence: "resolved" });
+        }
+      } else {
+        for (const change of match.target.ids) {
+          report.calls.push({ ...location, ...bounds, callee: match.target.name, confidence: match.confidence, change });
+          if (container && match.confidence === "resolved" && targets.get(container) !== match.target) {
+            const entries = intermediates.get(container) || [];
+            entries.push({ target: match.target, via: location, change });
+            intermediates.set(container, entries);
+            intermediates.set(scope, entries);
+          }
+        }
       }
     }
   }
-  ts.forEachChild(node, child => visit(child, container));
+  ts.forEachChild(node, child => visit(child, container, indirect));
 }
-for (const source of valid) visit(source, null);
+for (const source of valid) visit(source, null, false);
+if (intermediates.size) for (const source of valid) visit(source, null, true);
 process.stdout.write(JSON.stringify(report));

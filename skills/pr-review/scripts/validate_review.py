@@ -271,7 +271,13 @@ def validate(data, *, building=False):
         check(all(text(i) in scenarios for i in ids) and len(set(ids)) == len(ids), "invalid acceptance scenarios")
         check(item["status"] == "unknown" or any(scenarios[i]["verification"] != "unverified" for i in ids),
               "acceptance requires scenario evidence")
-    for call in array(data.get("impact", [])):
+    def hop_key(call, site):
+        return (call["language"], call.get("side", "new"), call["change"], call["callee"],
+                site["caller"], site["file"], site["line"])
+
+    direct = set()
+    calls = array(data.get("impact", []))
+    for call in calls:
         fields(call, "file", "caller", "callee", "language", "change")
         check(call.get("side", "new") in ("old", "new"), "invalid caller side")
         check(call["change"] in changes and type(call["line"]) is int and call["line"] > 0,
@@ -284,6 +290,15 @@ def validate(data, *, building=False):
             status = call["caller_status"]
             check(status in ("line", "function", "unchanged", "unknown") and
                   call["changed"] == (status in ("line", "function")), "invalid caller status")
+        if "via" not in call and call["confidence"] == "resolved":
+            direct.add(hop_key(call, call))
+    for call in calls:
+        if "via" in call:
+            via = call["via"]
+            fields(via, "file", "caller")
+            check(set(via) == {"caller", "file", "line"} and type(via["line"]) is int
+                  and call["confidence"] == "resolved" and hop_key(call, via) in direct,
+                  "indirect caller needs a matching direct call in this revision")
     for note in array(data.get("impact_notes", [])):
         text(note)
     validate_delta(data)

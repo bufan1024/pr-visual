@@ -196,6 +196,17 @@ class ReviewTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 validate(self.data)
 
+    def test_indirect_call_must_match_direct_evidence_on_same_side(self):
+        direct = dict(file="store.go", line=4, caller="save", callee="revoke", changed=False,
+                      change="dedup", confidence="resolved", language="Go", side="old")
+        indirect = dict(direct, caller="refund", line=9, via=dict(file="store.go", line=4, caller="save"))
+        self.data["impact"] = [indirect, direct]
+        validate(self.data)
+        for invalid in (dict(side="new"), dict(confidence="inferred"), dict(via=dict(indirect["via"], line=8))):
+            self.data["impact"] = [direct, dict(indirect, **invalid)]
+            with self.assertRaisesRegex(ValueError, "indirect caller"):
+                validate(self.data)
+
     def test_new_graph_requires_evidence_and_disambiguates_parallel_edges(self):
         graph = self.data["graph"]
         guard = next(n for n in graph["nodes"] if n["id"] == "guard")
