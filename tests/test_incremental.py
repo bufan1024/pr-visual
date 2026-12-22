@@ -24,7 +24,9 @@ class IncrementalTest(unittest.TestCase):
         keep.update(title="New explanation", anchor={"line": 42})
         self.after["findings"].append({"id": "new", "title": "新增"})
         delta = compare(self.before, self.after)
-        self.assertEqual(delta["absent"], [{"id": "gone", "title": "待复核", "anchor": anchor}])
+        self.assertEqual(delta["absent"], [{"id": "gone", "title": "待复核", "anchor": anchor,
+                                            "last_head": self.before["revision"]["head"],
+                                            "last_merge_base": self.before["revision"]["merge_base"]}])
         self.assertEqual(delta["updated"], [])
         self.assertEqual(delta["retained"], [keep["id"]])
         self.assertEqual(delta["added"], ["new"])
@@ -33,6 +35,75 @@ class IncrementalTest(unittest.TestCase):
         old = dict(previous_head=self.before["revision"]["head"], added=["new"], retained=[keep["id"]],
                    absent=[{"id": "gone", "title": "待复核"}], changed_files=[])
         validate_delta(dict(self.after, incremental=old))
+
+    def test_pending_survives_skipped_reviews_until_verified_fixed(self):
+        from collect_diff import snapshot
+        from validate_review import validate
+
+        issue = self.before["findings"][0]
+        original = self.before["revision"]
+        self.before["snapshot_id"] = snapshot(original, self.before["files"], self.before["original_title"])["snapshot_id"]
+        previous = validate(self.before)
+        for sha in "cdef":
+            current = fixture()
+            current["revision"].update(repo_id=original["repo_id"], head=sha * 40)
+            current["snapshot_id"] = snapshot(current["revision"], current["files"], current["original_title"])["snapshot_id"]
+            current.update(findings=[], scenarios=[], changes=[], graph={})
+            if sha in "cd":
+                current["coverage"].update(reviewed=[], skipped=[
+                    dict(file=issue["anchor"]["file"], reason="not checked")])
+            if sha == "e":
+                current["coverage"]["checks"] = [dict(id="retry", revision=sha * 40, test="TestRetry",
+                                                       result="Passed", resolves=[issue["id"]])]
+            current["incremental"] = compare(previous, current)
+            previous = validate(current)
+            absent = current["incremental"]["absent"]
+            if sha == "f":
+                self.assertEqual(absent, [])
+            else:
+                self.assertEqual(len(absent), 1)
+                self.assertEqual(absent[0]["last_head"], original["head"])
+                self.assertEqual(absent[0]["anchor"], issue["anchor"])
+                self.assertEqual(absent[0]["severity"], "P1")
+
+    def test_reappearance_dismissal_and_legacy_absence(self):
+        item = self.before["findings"][0]
+        gap = dict(self.after, findings=[])
+        gap["incremental"] = compare(self.before, gap)
+        for origin in ("dismissed", "uncertain"):
+            again = dict(self.after, findings=[dict(item, origin=origin)])
+            delta = compare(gap, again)
+            validate_delta(dict(again, incremental=delta))
+            self.assertEqual(delta["retained"], [item["id"]])
+            self.assertEqual(delta["added"] + delta["absent"], [])
+            self.assertEqual(delta["updated"][0]["origin"], item["origin"])
+            again["incremental"] = delta
+            later = compare(again, gap)
+            self.assertEqual(len(later["absent"]), 0 if origin == "dismissed" else 1)
+        # Old reports may only identify a title and ID. Do not fabricate source links.
+        gap["incremental"]["absent"] = [dict(id=item["id"], title=item["title"])]
+        carried = compare(gap, gap)
+        self.assertEqual(carried["absent"][0]["last_head"], self.before["revision"]["head"])
+        self.assertNotIn("anchor", carried["absent"][0])
+
+    def test_carried_origin_and_snapshot_stay_pinned(self):
+        self.before["findings"][0]["anchor"]["side"] = "old"
+        self.before["files"][0]["old_path"] = "legacy.go"
+        for review in (self.before, self.after):
+            review["revision"]["worktree"] = True
+        self.after["findings"] = []
+        self.after["revision"]["merge_base"] = "e" * 40
+        self.after["incremental"] = compare(self.before, self.after)
+        delta = compare(self.after, self.after)
+        pending = delta["absent"][0]
+        self.assertEqual(pending["anchor"]["file"], "legacy.go")
+        self.assertEqual(pending["last_merge_base"], self.before["revision"]["merge_base"])
+        self.assertEqual(pending["last_snapshot"], self.before["snapshot_id"])
+        validate_delta(dict(self.after, incremental=delta))
+        for field in ("last_head", "last_merge_base", "last_snapshot"):
+            bad = dict(delta, absent=[{**pending, field: "../bad"}])
+            with self.assertRaises(ValueError):
+                validate_delta(dict(self.after, incremental=bad))
 
     def test_changed_verdict_and_previous_rename(self):
         issue = self.before["findings"][0]

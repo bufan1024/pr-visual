@@ -79,22 +79,44 @@ def compare(previous, current, *, repo=None):
     after = {f["path"]: f for f in current["files"]}
     paths = sorted(p for p in before.keys() | after.keys()
                    if p not in before or p not in after or _patch(before[p]) != _patch(after[p]))
-    retained = sorted(new.keys() & old.keys())
-    absent = []
+    # Pending issues can span skipped files or multiple reviews. Keep their
+    # original coordinates, never reinterpret them at an intervening head.
+    prior = previous.get("incremental", {})
+    resolved = {key for record in previous.get("coverage", {}).get("checks", [])
+                for key in record.get("resolves", [])}
+    pending = {}
+    for item in prior.get("absent", []):
+        if item["id"] in resolved:
+            continue
+        item = item.copy()
+        if "last_head" not in item:  # legacy v2 absence
+            item["last_head"] = prior["previous_head"]
+            if "previous_merge_base" in prior:
+                item["last_merge_base"] = prior["previous_merge_base"]
+        pending[item["id"]] = item
+    previous_head = previous["revision"]["head"]
     for key in sorted(old.keys() - new.keys()):
-        anchor = dict(old[key]["anchor"])
+        issue = old[key]
+        if issue.get("origin") == "dismissed":
+            continue
+        anchor = dict(issue["anchor"])
         if anchor["side"] == "old":
             anchor["file"] = before[anchor["file"]]["old_path"]
-        absent.append({"id": key, "title": old[key]["title"], "anchor": anchor})
-    previous_head = previous["revision"]["head"]
+        pending[key] = {k: issue[k] for k in ("id", "title", *STATE) if k in issue}
+        pending[key].update(anchor=anchor, last_head=previous_head,
+                            last_merge_base=previous["revision"]["merge_base"])
+        if previous["revision"].get("worktree"):
+            pending[key]["last_snapshot"] = previous["snapshot_id"]
+    old.update(pending)
+    retained = sorted(new.keys() & old.keys())
     return {
         "previous_head": previous_head,
         "previous_merge_base": previous["revision"]["merge_base"],
         "added": sorted(new.keys() - old.keys()),
         "retained": retained,
         "updated": [{"id": i, **{k: old[i][k] for k in STATE}} for i in retained
-                    if any(old[i][k] != new[i][k] for k in STATE)],
-        "absent": absent,
+                    if all(k in old[i] for k in STATE) and any(old[i][k] != new[i][k] for k in STATE)],
+        "absent": [pending[i] for i in sorted(pending.keys() - new.keys())],
         "changed_files": paths,
         **_head_diff(repo, previous_head, current["revision"], paths),
     }
@@ -138,7 +160,17 @@ def validate_delta(data):
             check(text(key) in absent and key not in resolved, "expected one resolution per absent finding")
             resolved.add(key)
     for item in absent.values():
-        check(item.keys() <= {"id", "title", "anchor"}, "invalid absent findings")
+        check(item.keys() <= {"id", "title", "anchor", "last_head", "last_merge_base", "last_snapshot", *STATE},
+              "invalid absent findings")
+        for field in ("last_head", "last_merge_base"):
+            if field in item:
+                check(SHA.fullmatch(text(item[field])), "invalid last seen revision")
+        if "last_snapshot" in item:
+            check(data["revision"].get("worktree") and re.fullmatch(r"[a-f0-9]{64}", text(item["last_snapshot"])),
+                  "invalid last seen worktree snapshot")
+        if any(k in item for k in STATE):
+            check(item.get("severity") in {"P0", "P1", "P2", "P3"} and item.get("origin") in ORIGIN - {"dismissed"}
+                  and item.get("verification") in VERIFICATION, "invalid pending finding state")
         if "anchor" in item:
             a = item["anchor"]
             fields(a, "file", "side")
