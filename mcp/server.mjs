@@ -27,7 +27,7 @@ const modes = ['inline', 'fullscreen'];
 for (const mode of modes) {
   const expanded = mode === 'fullscreen';
   const name = expanded ? 'show_review_expanded' : 'show_review';
-  const resourceUri = 'ui://pr-visual/review-v1-0-0-markdown-' + mode + '.html';
+  const resourceUri = 'ui://pr-visual/review-v1-0-0-compare-' + mode + '.html';
   registerAppResource(server, name, resourceUri, {}, async () => ({
     contents: [{
       uri: resourceUri, mimeType: RESOURCE_MIME_TYPE, text: html ??= application(),

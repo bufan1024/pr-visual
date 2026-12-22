@@ -113,7 +113,7 @@ class ViewerTest(unittest.TestCase):
                 click(".timeline section:first-child li:first-child button")
                 self.assertIn("Revoke", browser("get", "text", ".line.del.highlight"))
                 click(".wide .pad button.link")
-                click(".node-code summary")
+                click(".node-detail [data-view=patch]")
                 self.assertIn("LoadOrStore", browser("get", "text", ".inline-patch"))
                 browser("select", 'select[aria-label="选择代码位置"]', "1")
                 self.assertIn("return s.credits.Revoke", browser("get", "text", ".inline-patch .highlight"))

@@ -215,6 +215,7 @@
     }
     function changeModule(id) {
       pages.clear();
+      inspectors.clear();
       group = modules.find(item => item.id === id);
       returnPoint = null;
       share({ moduleId:group?.id });
@@ -392,10 +393,11 @@
     const where = a => a.file + ":" + a.line + (a.end_line ? "–" + a.end_line : "");
     let selectedRisk, selectedPath, anchor, returnPoint;
     let severity = "", origin = "", fileMode = "all";
-    function openFile(path, focus = null) {
+    function openFile(path, focus = null, scope = null) {
       if (tab !== "diff") {
         const controls = [...root.querySelectorAll("main button")];
-        returnPoint = { tab, group, top:window.scrollY, inner:root.scrollTop,
+        returnPoint = { tab, group, scope, top:window.scrollY, inner:root.scrollTop,
+          inspector:document.activeElement?.closest(".code-review")?.dataset.key,
           index:controls.indexOf(document.activeElement) };
       }
       if (!shownFiles().some(f => f.path === path)) group = null;
@@ -409,13 +411,16 @@
       const point = returnPoint;
       group = point.group;
       go(point.tab);
-      const control = root.querySelectorAll("main button")[point.index];
+      const inspector = point.inspector && [...root.querySelectorAll(".code-review")]
+        .find(panel => panel.dataset.key === point.inspector);
+      const control = inspector?.querySelector(".preview-tools button") || root.querySelectorAll("main button")[point.index];
       for (let parent = control?.closest("details"); parent; parent = parent.parentElement?.closest("details")) {
         parent.open = true;
       }
       control?.focus({ preventScroll:true });
       root.scrollTop = point.inner;
       window.scrollTo(0, point.top);
+      if (point.scope) share(point.scope);
     }
     function openRisk(f) {
       if (!risks().includes(f)) group = null;
@@ -424,54 +429,228 @@
       severity = "";
       origin = ["existing","dismissed"].includes(f.origin) ? f.origin : "";
       go("findings");
+      if (window.matchMedia("(max-width:760px)").matches) root.querySelector("article")?.scrollIntoView();
     }
     function riskLink(f) {
-      return button([badge(f), el("strong", "", f.title), span("secondary", label(f.origin)),
-        span("spacer"), f.anchor && span("path", where(f.anchor)), span("link", "→")],
-        () => openRisk(f), "row tile");
+      const location = f.anchor && span("path", where(f.anchor).split("/").pop());
+      if (location) location.title = where(f.anchor);
+      return button([badge(f), el("strong", "", f.title),
+        span("secondary", label(f.origin), location && " · ", location), span("link", "→")],
+        () => openRisk(f), "tile risk-link");
     }
     function evidence(a) {
       if (!a) return null;
       const name = where(a) + (a.side === "old" ? " · 改前" : " · 改后");
       return paths.has(a.file) ? button(name, () => openFile(a.file, a), "link path") : span("path", name);
     }
-    // Keep the graph and current selection mounted while inspecting the patch.
-    function nodeCode(change, mode) {
-      const anchors = change.anchors.filter(a => mode === "compare" ||
-        a.side === (mode === "before" ? "old" : "new"));
-      if (!anchors.length) return box("secondary", "该版本没有补丁定位。");
-      const body = box("inline-patch");
-      const show = index => {
-        const a = anchors[index];
-        const rows = paths.get(a.file).rows;
-        const pos = rows.findIndex(r => r[a.side] === a.line);
-        const end = Math.min(pos + 20, pos + (a.end_line || a.line) - a.line);
-        // Stay within the selected hunk and include nearby additions and deletions.
-        let lo = pos, hi = end;
-        while (lo > 0 && lo > pos - 4 && rows[lo-1].kind !== "hunk") lo--;
-        while (hi + 1 < rows.length && hi < end + 4 && rows[hi+1].kind !== "hunk") hi++;
-        body.replaceChildren(diffRows({ rows:rows.slice(lo, hi+1) }, a, true),
-          button("查看完整 Diff →", () => openFile(a.file, a), "link"));
-      };
-      const options = anchors.map((a,i) => [String(i), (a.side === "old" ? "改前 " : "改后 ") + where(a)]);
-      const picker = select("选择代码位置", options, "0", i => show(Number(i)));
-      const panel = el("details", "node-code", el("summary", "link", "查看节点代码", span("count", anchors.length)),
-        picker, body);
-      panel.ontoggle = () => { if (panel.open && !body.childElementCount) show(0); };
-      return panel;
+    // Keep both line numbers from the same patch hunk. Counting rows as source
+    // lines fails when insertions or deletions interrupt the selected range.
+    function patchPreview(a, mode) {
+      const rows = paths.get(a.file).rows;
+      const start = rows.findIndex(r => r[a.side] === a.line);
+      if (start < 0) return empty("当前补丁没有这个位置。");
+      const last = a.end_line || a.line;
+      let lo = start, hi = start;
+      const inHunk = i => rows[i] && rows[i].kind !== "hunk";
+      while (lo > start - 3 && inHunk(lo - 1)) lo--;
+      while (rows[hi][a.side] !== last && hi < start + 79 && inHunk(hi + 1)) hi++;
+      const clipped = rows[hi][a.side] !== last;
+      const end = hi;
+      while (hi < end + 3 && inHunk(hi + 1)) hi++;
+      // Include the opposite side of a nearby replacement without pulling in
+      // hundreds of unrelated lines from an all-new file.
+      if (rows[start].kind === "add") {
+        let first = start;
+        while (first > start - 80 && rows[first-1]?.kind === "add") first--;
+        if (rows[first-1]?.kind === "del") {
+          while (first > start - 80 && rows[first-1]?.kind === "del") first--;
+          lo = Math.min(lo, first);
+        }
+      }
+      if (rows[end].kind === "del") {
+        let stop = end;
+        while (stop < end + 80 && rows[stop+1]?.kind === "del") stop++;
+        if (rows[stop+1]?.kind === "add") {
+          while (stop < end + 80 && rows[stop+1]?.kind === "add") stop++;
+          hi = Math.max(hi, stop);
+        }
+      }
+      const sample = rows.slice(lo, hi+1).filter(r => r.old != null || r.new != null);
+      const old = mode !== "after" && sample.some(r => r.old != null);
+      const next = mode !== "before" && sample.some(r => r.new != null);
+      const code = box("snippet" + (old && next ? " paired" : ""));
+      function cell(row, side) {
+        if (!row) return box("blank");
+        const number = row[side];
+        const selected = side === a.side && number >= a.line && number <= last;
+        const sign = row.kind === "add" ? "+" : row.kind === "del" ? "−" : "";
+        return box("snippet-line " + row.kind + (selected ? " highlight" : ""),
+          side === "new" && span("peer", row.old), span("ln", number),
+          side === "old" && span("peer", row.new), span("sign", sign), el("code", "", row.text));
+      }
+      const before = (mode === "compare" && !next ? "删除片段" : "改前") + " · " + short(revision.merge_base);
+      const after = (mode === "compare" && !old ? "新增片段" : "改后") + " · " +
+        (revision.worktree ? "工作区" : short(revision.head));
+      code.append(box("snippet-row snippet-head", old && span("", before), next && span("", after)));
+      const pair = (left, right) => code.append(box("snippet-row",
+        old && cell(left, "old"), next && cell(right, "new")));
+      for (let i = 0; i < sample.length;) {
+        if (sample[i].kind === "context") {
+          pair(sample[i], sample[i]);
+          i++;
+          continue;
+        }
+        const left = [], right = [];
+        while (i < sample.length && sample[i].kind !== "context") {
+          const row = sample[i++];
+          (row.old != null ? left : right).push(row);
+        }
+        for (let j = 0; j < Math.max(left.length, right.length); j++) pair(left[j], right[j]);
+      }
+      return box("inline-patch", code, clipped && box("secondary", "选区较长，剩余行见完整 Diff。"));
     }
 
-    function sourceRefs(change, mode = "compare") {
-      const refs = list(change?.source_refs).filter(r => mode === "compare" ||
-        r.side === (mode === "before" ? "old" : "new"));
-      if (!refs.length) return null;
-      return box("sources", span("eyebrow", "补丁外源码"), refs.map(ref => {
+    // The same inspector is used in a scenario, finding, node or change.
+    // Remember the selected location across the round trip to the full diff.
+    const inspectors = new Map();
+    function codePanel(scope, linked, actions = []) {
+      const { finding, scenario, node, change, mode = "compare" } = scope;
+      const key = node ? ["node", node.id, mode, scenario?.id].join(":") :
+        finding ? "finding:" + finding.id : scenario ? "scenario:" + scenario.id : "change:" + change.id;
+      const focus = finding?.anchor || (!node && scenario && active().find(f => scenario.findings.includes(f.id))?.anchor);
+      function locations(items) {
+        const unique = new Map();
+        for (const a of items) {
+          if (!a || (mode === "before" && a.side !== "old") || (mode === "after" && a.side !== "new")) continue;
+          const id = JSON.stringify([a.file, a.side, a.line, a.end_line]);
+          if (!unique.has(id)) unique.set(id, a);
+        }
+        return [...unique.values()];
+      }
+      const anchors = locations([focus, ...linked.flatMap(c => list(c.anchors))]);
+      const refs = locations(linked.flatMap(c => list(c.source_refs)));
+      if (!anchors.length && !refs.length) return box("row secondary", !actions.length && "该版本没有代码定位。", actions);
+      const state = inspectors.get(key) || { view:finding && anchors.length ? "patch" : "", patch:0, first:0, second:-1 };
+      const content = box("preview-content");
+      const bar = box("row preview-bar");
+      const panel = box("code-review", bar, content);
+      panel.dataset.key = key;
+      function reveal() {
+        // Opening a preview near the bottom of an embedded report should reveal it in place.
+        const snippet = content.querySelector(".inline-patch .snippet");
+        const target = snippet?.querySelector(".highlight");
+        if (target) {
+          const y = target.getBoundingClientRect().top - snippet.getBoundingClientRect().top;
+          if (y > snippet.clientHeight - 40) snippet.scrollTop = y - 55;
+        }
+        panel.scrollIntoView({block:"nearest"});
+      }
+      const basename = path => path.split("/").pop();
+      const names = new Map();
+      for (const {file} of [...anchors, ...refs]) {
+        const name = basename(file);
+        names.set(name, names.has(name) && names.get(name) !== file ? null : file);
+      }
+      const pathLabel = a => (a.side === "old" ? "改前 " : "改后 ") +
+        where({ ...a, file:names.get(basename(a.file)) ? basename(a.file) : a.file });
+      function picker(name, items, index, change, exclude = -1) {
+        const options = items.flatMap((a, i) => i === exclude ? [] : [[String(i), pathLabel(a)]]);
+        if (exclude >= 0) options.unshift(["-1", "选择另一段临时对照…"]);
+        const menu = select(name, options, String(index), value => {
+          change(Number(value));
+          render();
+          content.querySelector('select[aria-label="' + name + '"]')?.focus({preventScroll:true});
+          reveal();
+        });
+        // Scenarios can span several changes. Preserve their meaning in the menu
+        // without repeating long titles next to every filename.
+        if (linked.length > 1) {
+          const owners = new Map();
+          for (const c of linked) {
+            for (const entry of list(items === refs ? c.source_refs : c.anchors)) owners.set(entry, c.title);
+          }
+          let group;
+          for (const option of [...menu.options]) {
+            const title = owners.get(items[Number(option.value)]);
+            if (!title) continue;
+            if (!group || group.label !== title) {
+              group = el("optgroup");
+              group.label = title;
+              menu.append(group);
+            }
+            group.append(option);
+          }
+          menu.value = String(index);
+        }
+        if (items[index]) menu.title = where(items[index]);
+        return menu;
+      }
+      function reference(ref) {
         const link = data.source_url && sourceLink({path:ref.file}, ref);
-        const title = (ref.side === "old" ? "改前" : "改后") + " · " + where(ref) + " · " + short(ref.revision);
-        if (!ref.lines) return box("row", span("path", title), link, span("secondary", ref.unavailable));
-        return el("details", "locations", el("summary", "link path", title), link,
-          el("pre", "code path", ref.lines.map((line, i) => (ref.line + i) + "  " + line).join("\n")));
-      }));
+        // Only jump to an actual overlapping patch location on this revision.
+        const match = anchors.findIndex(a => a.side === ref.side &&
+          (a.side === "old" ? paths.get(a.file)?.old_path || a.file : a.file) === ref.file &&
+          a.line <= (ref.end_line || ref.line) && ref.line <= (a.end_line || a.line));
+        return box("reference",
+          box("row secondary", span("mono", short(ref.revision)), span("spacer"),
+            match >= 0 && button("查看对应改动", () => {
+              state.patch = match;
+              state.view = "patch";
+              render();
+              content.querySelector("select").focus({preventScroll:true});
+              reveal();
+            }, "link"), link),
+          ref.lines ? box("snippet", ref.lines.map((text,i) => box("snippet-line",
+            span("ln", ref.line + i), el("code", "", text)))) : box("secondary", ref.unavailable));
+      }
+      function render() {
+        for (const control of bar.querySelectorAll(".preview-toggle")) {
+          control.setAttribute("aria-expanded", String(state.view === control.dataset.view));
+        }
+        content.replaceChildren();
+        if (state.view === "patch") {
+          const a = anchors[state.patch];
+          content.append(box("row preview-tools",
+            picker("选择代码位置", anchors, state.patch, i => { state.patch = i; }),
+            button("完整 Diff →", () => openFile(a.file, a, scope), "link path")),
+            patchPreview(a, mode));
+        } else if (state.view === "refs") {
+          const first = picker("参考源码位置", refs, state.first, i => {
+            if (i === state.second) state.second = state.first;
+            state.first = i;
+          });
+          const second = refs.length > 1 && picker("选择对照片段", refs, state.second,
+            i => { state.second = i; }, state.first);
+          content.append(box("reference-grid", first, second));
+          if (state.second >= 0) content.append(box("secondary reference-note", "两段源码独立摘录，未按差异对齐。"));
+          content.append(box("reference-grid", reference(refs[state.first]),
+            state.second >= 0 && reference(refs[state.second])));
+        }
+      }
+      function toggle(view, title, count) {
+        if (!count) return;
+        const control = button([title, span("count", count)], () => {
+          state.view = state.view === view ? "" : view;
+          inspectors.set(key, state);
+          render();
+          if (state.view) reveal();
+        }, "preview-toggle");
+        control.dataset.view = view;
+        bar.append(control);
+      }
+      toggle("patch", mode === "compare" ? "代码对比" : mode === "before" ? "改前代码" : "改后代码", anchors.length);
+      toggle("refs", "参考源码", refs.length);
+      if (actions.length) bar.append(span("spacer"), ...actions);
+      panel.onkeydown = event => {
+        if (event.key !== "Escape" || !state.view || event.target.tagName === "SELECT") return;
+        const control = bar.querySelector('[aria-expanded=true]');
+        control.click();
+        control.focus({preventScroll:true});
+        event.preventDefault();
+      };
+      if (finding) inspectors.set(key, state);
+      render();
+      return panel;
     }
     function riskDetail(f) {
       const change = changes.find(c => c.id === f.change);
@@ -483,10 +662,7 @@
         checkDetail(f),
         change && box("behavior", box("", span("eyebrow", "改动前"), el("p", "", change.before)),
           box("", span("eyebrow", "改动后"), el("p", "", change.after))),
-        box("row", evidence(f.anchor), list(change?.anchors)
-          .filter(a => !f.anchor || a.line !== f.anchor.line || a.file !== f.anchor.file || a.side !== f.anchor.side)
-          .map(evidence)),
-        sourceRefs(change),
+        codePanel({ finding:f }, change ? [change] : []),
         comparison && box("prose", [["baseline","基准证据"], ["head","新版本证据"], ["countercheck","反例检查"]]
           .map(([key,title]) => box("", span("eyebrow", title), el("p", "", comparison[key])))),
         extra.length > 0 && box("", el("strong", "", "审查依据"),
@@ -688,8 +864,8 @@
           el("summary", "", c.title),
           box("behavior", box("", span("eyebrow", "改动前"), el("p", "", c.before)),
             box("", span("eyebrow", "改动后"), el("p", "", c.after))),
-          sourceRefs(c),
-          box("row actions", list(c.anchors).map(evidence), agentControls({ change:c }),
+          codePanel({ change:c }, [c]),
+          box("row actions", agentControls({ change:c }),
             links.map(s => button(s.title + " ↗", () => showScenario(s), "link"))));
         item.open = items.length === 1;
         return item;
@@ -739,10 +915,10 @@
         checkDetail(s),
         list(s.data_flow).length > 0 && dataFlow(s),
         related.map(riskLink),
-        linked.map(c => sourceRefs(c)),
-        box("row", linked.map(c => el("details", "locations",
-          el("summary", "link", c.title + " · 查看代码"), box("row actions", list(c.anchors).map(evidence)))),
-          span("spacer"), button("全部场景", () => go("overview"), "link")));
+        codePanel({ scenario:s }, linked, [
+          ...(nodes.length ? [button("查看流程", () => root.querySelector(".graph")?.scrollIntoView(), "link")] : []),
+          button("全部场景", () => go("overview"), "link")
+        ]));
     }
     function scenarioTable(batch) {
       const scoped = active();
@@ -901,10 +1077,10 @@
         if (core.has(edge.from)) nearby.add(edge.to);
         if (core.has(edge.to)) nearby.add(edge.from);
       }
-      const focusRoute = !parallel && graphScope === "route" && route.size > 0;
-      const focusModule = !parallel && graphScope === "module" && core.size > 0;
+      const focusRoute = !parallel && (compact || graphScope === "route") && route.size > 0;
+      const focusModule = !parallel && !focusRoute && graphScope === "module" && core.size > 0;
       const scope = focusRoute ? route : focusModule ? nearby : null;
-      const folded = parallel || focusModule ? new Set() : foldableSteps(allNodes, allEdges, before, after);
+      const folded = parallel || focusModule || (compact && focusRoute) ? new Set() : foldableSteps(allNodes, allEdges, before, after);
       if (focusRoute) for (const id of folded) if (!route.has(id)) folded.delete(id);
       const visible = allNodes.filter(n => (!scope || scope.has(n.id)) && (!foldSteps || !folded.has(n.id)));
       const ids = new Map(visible.map((n, i) => [n.id, "n" + i]));
@@ -979,15 +1155,14 @@
         const relatedRows = related.map(f => button([badge(f), " ", f.title], () => openRisk(f), "risk-node"));
         detail.replaceChildren(
           box("row", span("kind " + n.status, graphNames.get(n.status)), span("spacer"), controls),
-          box("node-label", el("strong", "", n.label)),
+          ...(parallel ? [box("node-label", el("strong", "", n.label))] : []),
           chatHint,
           ...(s && !onPath(n) ? [box("secondary", "不在当前场景路径中，追问仅针对该节点。")] : []),
           c ? box("prose",
             el("strong", "", c.title),
             mode !== "after" && box("", span("eyebrow", "改动前"), el("p", "", c.before)),
             mode !== "before" && box("", span("eyebrow", "改动后"), el("p", "", c.after)),
-            nodeCode(c, mode),
-            sourceRefs(c, mode)) :
+            codePanel(scope, [c])) :
             box("secondary", "该节点仅提供流程上下文。"),
           ...(c && list(data.impact).some(a => a.change === n.change) ?
             [button("查看调用方 →", () => showImpact(n.change), "link")] : []),
@@ -1049,7 +1224,9 @@
             span("secondary", byIndex ? "路径较长，按序号排列。" : "选择步骤核对该版本的证据。")),
           box("graph-grid", box("paired-scroll", table), box("node-panel", caption, detail)));
       }
-      const initial = visible.includes(currentNode) && marked(currentNode) ? currentNode :
+      // A highlighted path is a preference for the initial selection. An
+      // explicitly selected node outside that path survives a Diff round trip.
+      const initial = visible.includes(currentNode) ? currentNode :
         visible.find(n => marked(n) && defects(n).length) ||
         visible.find(n => marked(n) && linked(n)) || visible.find(marked) || visible[0];
       choose(initial.id, false, false);
@@ -1084,7 +1261,8 @@
         return box("row path-steps", span("secondary", title), steps);
       }
       const panel = box("panel graph" + (compact ? " compact" : ""),
-        toolbar, filters.childElementCount > 0 && filters, strip, path("改前", before), path("改后", after),
+        toolbar, !(compact && focusRoute) && filters.childElementCount > 0 && filters, strip,
+        path("改前", before), path("改后", after),
         ambiguous && box("notice", "此路径存在多个同起终点的分支，旧报告未指明条件，已省略该段高亮。"),
         box("graph-grid", area, box("node-panel", picker, detail)), readable);
       afterDraw = () => {
