@@ -1,13 +1,18 @@
 """Compare two validated reviews by stable finding IDs and captured patch contents."""
 from __future__ import annotations
 
+import hashlib
+import os
+from pathlib import Path, PurePosixPath
 import re
-from pathlib import PurePosixPath
+import subprocess
 
-from collect_diff import HUNK
+from collect_diff import HUNK, parse_rows, tracked
 
 HEADER = re.compile(HUNK.pattern, re.MULTILINE)
 INDEX = re.compile(r"^index [0-9a-f]+\.\.[0-9a-f]+(?= |$)", re.MULTILINE)
+MAX_DIFF = 512 * 1024
+STATE = ("severity", "origin", "verification")
 
 
 def _source(data):
@@ -26,40 +31,134 @@ def _patch(file):
             file.get("unavailable"), file.get("digest"))
 
 
-def compare(previous, current):
+def _head_diff(repo, previous_head, rev, paths):
+    from impact import _environment, _git, _tool
+
+    if rev.get("worktree"):
+        return {"patch_note": "工作区快照没有独立提交，无法提供两轮提交之间的补丁。"}
+    if not paths or previous_head == rev["head"]:
+        return {"patches": []}
+    if repo is None:
+        return {"patch_note": "未指定本地仓库。提供含两轮提交的 --impact-repo 可查看本轮补丁。"}
+    repo = Path(repo).resolve()
+    if "repo_id" in rev and hashlib.sha256(os.fsencode(repo)).hexdigest() != rev["repo_id"]:
+        return {"patch_note": "本地目录与快照不符，无法提供本轮补丁。"}
+
+    # Diff exact commits, not their merge base. Only include reviewed paths, even on rebase.
+    env = _environment(repo)
+    env.update(LC_ALL="C", GIT_TERMINAL_PROMPT="0")
+    try:
+        heads = f"{previous_head}\n{rev['head']}\n".encode()
+        types = _git(repo, env, "cat-file", "--batch-check=%(objecttype)", data=heads)
+        if types != b"commit\ncommit\n":
+            return {"patch_note": "本地缺少上轮或本轮提交，无法提供本轮补丁。"}
+        cmd = [_tool("git", repo, env), "-C", str(repo), "--literal-pathspecs",
+               "-c", "core.fsmonitor=false", "-c", "diff.suppressBlankEmpty=false",
+               "diff", "--raw", "-z", "--patch", "--no-color", "--no-ext-diff", "--no-textconv",
+               "--no-renames", "--submodule=short", "--ignore-submodules=none", "--unified=3",
+               previous_head, rev["head"], "--", *paths]
+        with subprocess.Popen(cmd, env=env, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL) as proc:
+            raw = proc.stdout.read(MAX_DIFF + 1)
+            if len(raw) > MAX_DIFF or raw.count(b"\n") > 8000:
+                proc.kill()
+                return {"patch_note": "两轮补丁超过 512 KiB 或 8,000 行，未嵌入报告。"}
+            if proc.wait():
+                return {"patch_note": "本地缺少对应提交或 Git 读取失败，无法提供本轮补丁。"}
+        selected = set(paths)
+        return {"patches": [f for f in tracked(raw) if f["path"] in selected]}
+    except (OSError, ValueError, StopIteration, subprocess.SubprocessError):
+        return {"patch_note": "无法读取完整的两轮补丁，请对照上轮与本轮提交。"}
+
+
+def compare(previous, current, *, repo=None):
     if _source(previous) != _source(current):
         raise ValueError("reviews must cover the same PR or local repository and review mode")
-    old = {f["id"]: f["title"] for f in previous["findings"]}
-    new = {f["id"] for f in current["findings"]}
-    before = {f["path"]: _patch(f) for f in previous["files"]}
-    after = {f["path"]: _patch(f) for f in current["files"]}
+    old = {f["id"]: f for f in previous["findings"]}
+    new = {f["id"]: f for f in current["findings"]}
+    before = {f["path"]: f for f in previous["files"]}
+    after = {f["path"]: f for f in current["files"]}
+    paths = sorted(p for p in before.keys() | after.keys()
+                   if p not in before or p not in after or _patch(before[p]) != _patch(after[p]))
+    retained = sorted(new.keys() & old.keys())
+    absent = []
+    for key in sorted(old.keys() - new.keys()):
+        anchor = dict(old[key]["anchor"])
+        if anchor["side"] == "old":
+            anchor["file"] = before[anchor["file"]]["old_path"]
+        absent.append({"id": key, "title": old[key]["title"], "anchor": anchor})
+    previous_head = previous["revision"]["head"]
     return {
-        "previous_head": previous["revision"]["head"],
-        "added": sorted(new - old.keys()),
-        "retained": sorted(new & old.keys()),
-        "absent": [{"id": i, "title": old[i]} for i in sorted(old.keys() - new)],
-        "changed_files": sorted(p for p in before.keys() | after.keys() if before.get(p) != after.get(p)),
+        "previous_head": previous_head,
+        "previous_merge_base": previous["revision"]["merge_base"],
+        "added": sorted(new.keys() - old.keys()),
+        "retained": retained,
+        "updated": [{"id": i, **{k: old[i][k] for k in STATE}} for i in retained
+                    if any(old[i][k] != new[i][k] for k in STATE)],
+        "absent": absent,
+        "changed_files": paths,
+        **_head_diff(repo, previous_head, current["revision"], paths),
     }
 
 
 def validate_delta(data):
     if "incremental" not in data:
         return
-    from validate_review import SHA, array, check, fields, index, text
+    from validate_review import ORIGIN, SHA, VERIFICATION, array, check, fields, index, text
 
-    delta = data["incremental"]
-    fields(delta, "previous_head")
-    check(set(delta) == {"previous_head", "added", "retained", "absent", "changed_files"}
-          and SHA.fullmatch(delta["previous_head"]), "invalid incremental review")
-    current = [f["id"] for f in data["findings"]]
-    ids = array(delta["added"]) + array(delta["retained"])
-    check(sorted(text(i) for i in ids) == sorted(current), "delta must partition current findings")
-    absent = index(delta["absent"])
-    check(absent.keys().isdisjoint(current) and
-          all(set(item) == {"id", "title"} for item in absent.values()), "invalid absent findings")
-    paths = array(delta["changed_files"])
-    for path in paths:
+    def valid_path(path):
         parts = PurePosixPath(text(path))
         check(parts.parts and not parts.is_absolute() and ".." not in parts.parts and "\0" not in path,
               "invalid delta path")
-    check(len(set(paths)) == len(paths), "duplicate delta path")
+
+    delta = data["incremental"]
+    fields(delta, "previous_head")
+    required = {"previous_head", "added", "retained", "absent", "changed_files"}
+    optional = {"previous_merge_base", "updated", "patches", "patch_note"}
+    check(required <= delta.keys() <= required | optional and SHA.fullmatch(delta["previous_head"]),
+          "invalid incremental review")
+    if "previous_merge_base" in delta:
+        check(SHA.fullmatch(text(delta["previous_merge_base"])), "invalid incremental base")
+    current = {f["id"]: f for f in data["findings"]}
+    ids = array(delta["added"]) + array(delta["retained"])
+    check(sorted(text(i) for i in ids) == sorted(current), "delta must partition current findings")
+    retained = set(delta["retained"])
+    for item in array(delta.get("updated", [])):
+        fields(item, "id", *STATE)
+        key = item["id"]
+        check(key in retained and set(item) == {"id", *STATE} and item["origin"] in ORIGIN
+              and item["verification"] in VERIFICATION and item["severity"] in {"P0", "P1", "P2", "P3"}
+              and any(item[k] != current[key][k] for k in STATE), "invalid updated finding")
+        retained.remove(key)
+
+    absent = index(delta["absent"])
+    check(absent.keys().isdisjoint(current), "invalid absent findings")
+    resolved = set()
+    for record in data.get("coverage", {}).get("checks", []):
+        for key in array(record.get("resolves", [])):
+            check(text(key) in absent and key not in resolved, "expected one resolution per absent finding")
+            resolved.add(key)
+    for item in absent.values():
+        check(item.keys() <= {"id", "title", "anchor"}, "invalid absent findings")
+        if "anchor" in item:
+            a = item["anchor"]
+            fields(a, "file", "side")
+            valid_path(a["file"])
+            line = a.get("line")
+            end = a.get("end_line", line)
+            check(a["side"] in {"old", "new"} and type(line) is int and type(end) is int and 0 < line <= end,
+                  "invalid previous anchor")
+    paths = array(delta["changed_files"])
+    for path in paths:
+        valid_path(path)
+    remaining = set(paths)
+    check(len(remaining) == len(paths), "duplicate delta path")
+    if "patch_note" in delta:
+        text(delta["patch_note"])
+    if "patches" in delta:
+        check("patch_note" not in delta and not data["revision"].get("worktree"), "invalid delta scope")
+        for f in array(delta["patches"]):
+            fields(f, "path", "old_path", "status")
+            check(f["path"] in remaining and f["old_path"] == f["path"]
+                  and isinstance(f.get("patch"), str) and f.get("rows") == parse_rows(f["patch"])
+                  and (not f.get("unavailable") or not f["rows"]), "invalid delta patch")
+            remaining.remove(f["path"])

@@ -329,13 +329,13 @@
         file.old_path && file.old_path !== file.path && box("notice path", "原路径 " + file.old_path),
         body));
     }
-    function diffRows(file, focus) {
-      const rows = list(file.rows).filter(r => !(fileMode === "old" && r.kind === "add" ||
+    function diffRows(file, focus, delta = false) {
+      const rows = list(file.rows).filter(r => delta || !(fileMode === "old" && r.kind === "add" ||
         fileMode === "new" && r.kind === "del"));
       if (!rows.length) return empty(label(file.status) + " · 没有可显示的文本差异");
       const code = box("code");
       const byLine = new Map();
-      for (const f of findings) {
+      for (const f of delta ? [] : findings) {
         const a = f.anchor;
         if (a?.file !== file.path || f.origin === "dismissed") continue;
         const key = a.side + a.line;
@@ -840,21 +840,69 @@
     }
 
     function updatesView() {
-      const { previous_head, added, retained, absent, changed_files } = data.incremental;
+      const { previous_head, previous_merge_base, added, retained, absent, changed_files,
+        updated = [], patches, patch_note } = data.incremental;
       const index = new Map(findings.map(f => [f.id, f]));
-      const current = (name, ids) => box("panel", heading(name, ids.length), ids.map(id =>
-        index.has(id) ? riskLink(index.get(id)) : box("tile secondary", id)));
+      const changed = new Set(updated.map(f => f.id));
+      const current = (name, ids) => ids.length > 0 &&
+        box("panel", heading(name, ids.length), ids.map(id => riskLink(index.get(id))));
+      const patchByPath = new Map(list(patches).map(f => [f.path, f]));
+      const resolved = new Map();
+      for (const record of checks.values()) {
+        for (const id of list(record.resolves)) resolved.set(id, record.id);
+      }
+      const repo = data.source_url && "https://github.com/" + revision.repo;
+      const state = f => [f.severity, label(f.origin), label(f.verification)].join(" · ");
+      const details = new Map();
+      function deltaFile(path) {
+        const file = patchByPath.get(path);
+        const full = paths.has(path) && button("查看完整 PR 差异", () => openFile(path), "link");
+        if (!file?.rows.length) return box("tile row", span("path", path), span("secondary",
+          file?.unavailable || (patches ? "两轮间无可显示的文本差异" : "本轮补丁不可用")), full);
+        const item = el("details", "delta", el("summary", "path", path, " ", counts([file])));
+        const expand = () => {
+          if (item.childElementCount === 1) {
+            item.append(diffRows(file, null, true));
+            if (full) item.append(box("tile", full));
+          }
+        };
+        item.ontoggle = () => { if (item.open) expand(); };
+        details.set(path, () => {
+          expand();
+          item.open = true;
+          item.querySelector("summary").focus();
+          item.scrollIntoView({block:"start"});
+        });
+        return item;
+      }
+      const fileList = box("panel", heading("两轮间补丁有变化的文件", changed_files.length),
+        changed_files.map(deltaFile));
+      function previousIssue(item) {
+        const a = item.anchor;
+        const ref = a?.side === "old" ? previous_merge_base : previous_head;
+        const delta = details.get(a?.file);
+        const checkId = resolved.get(item.id);
+        return box("tile prose", box("row", el("strong", "", item.title),
+          span(checkId ? "green" : "amber", checkId ? "已验证修复" : "待复核")),
+          checkId && checkDetail({check_id:checkId}),
+          a && box("row", span("path", where(a)), span("secondary", a.side === "old" ? "上轮改前" : "上轮改后"),
+            repo && ref && external(repo + "/blob/" + ref + "/" +
+              a.file.split("/").map(encodeURIComponent).join("/") + "#L" + a.line, "上轮源码"),
+            delta && button("核对本轮补丁", delta, "link")));
+      }
       return box("stack",
         box("panel pad prose",
-          box("row", el("strong", "", "全部模块"), span("mono", short(previous_head), " → ", short(revision.head))),
-          el("p", "secondary", "按问题 ID 对比两次报告。新出现的问题可能早已存在，未再报告的问题仍需核实是否修复。")),
-        current("新报告", list(added)), current("再次报告", list(retained)),
-        box("panel", heading("未再报告", list(absent).length),
-          list(absent).map(item => box("tile", item.title, " ", span("secondary", item.id)))),
-        box("panel", heading("两次审查间变动的文件", list(changed_files).length),
-          list(changed_files).map(path => paths.has(path) ?
-            button(path, () => openFile(path), "module link path") :
-            box("tile path", path, " ", span("secondary", "本次无差异")))));
+          box("row", el("strong", "", "上轮 → 本轮"), span("mono", short(previous_head), " → ", short(revision.head)),
+            repo && previous_head !== revision.head &&
+              external(repo + "/compare/" + previous_head + ".." + revision.head, "在 GitHub 对比")),
+          el("p", "secondary", "按问题 ID 比较全部模块。新报告的问题可能早已存在。只有附上本轮修复验证记录才标为已验证修复。"),
+          !patches && box("notice", patch_note || "旧版报告没有附两轮间的代码差异。")),
+        current("新报告", added),
+        updated.length > 0 && box("panel", heading("状态变化", updated.length), updated.map(old =>
+          box("tile", box("secondary", state(old), " → ", state(index.get(old.id))), riskLink(index.get(old.id))))),
+        current("再次报告", retained.filter(id => !changed.has(id))),
+        absent.length > 0 && box("panel", heading("未再报告", absent.length), absent.map(previousIssue)),
+        fileList);
     }
 
     // Selection changes send identifiers only. Actions require an explicit confirmation.

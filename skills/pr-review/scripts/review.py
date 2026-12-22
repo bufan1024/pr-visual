@@ -168,7 +168,7 @@ def main():
                 add_callers(data, opts.impact_repo)
             if opts.previous:
                 from incremental import compare
-                data["incremental"] = compare(validate(read(opts.previous)), data)
+                data["incremental"] = compare(validate(read(opts.previous)), data, repo=opts.impact_repo)
             save_report(opts.output, data)
         elif opts.action == "supplement":
             save_report(opts.output, supplement(validate(read(opts.input)), read(opts.note)))

@@ -46,6 +46,8 @@ For an executed test (`"reproduced"`) or matching CI run (`"ci"`), add a record 
 
 Use exactly one of `test` or `run_id`, both expressed as strings. Record the observed outcome and any limits of the fixture. Only claim results you checked directly. Validation checks the reference and revision, but cannot verify that a test ran or that the interpretation is correct.
 
+For a repeat review, a check may include `"resolves":["previous-finding-id"]` if it verifies the original failure no longer occurs. Include the trigger and expected outcome in `result`. Each ID must be absent from the current findings and present in the report passed to `--previous`. Without a matching check, an absent issue stays pending.
+
 ## Compare paths
 
 Add a top-level `graph` for meaningful flows. Nodes use `{id,label,status,change?}` and edges use `{from,to,label,status,inferred?}`. A change points to a change ID, never a finding. Status is one of `added`, `removed`, `modified`, `unchanged`. Use separate removed and added edges when a branch moves. Mark inferred links with `"inferred":true`. Keep labels short and anchor changed nodes to the relevant change.
