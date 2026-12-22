@@ -107,6 +107,7 @@
     const active = () => risks().filter(f => f.origin !== "dismissed");
     const shownFiles = () => group ? countsFor(group) : files;
     function go(next = tab) {
+      if (next !== "diff") returnPoint = null;
       tab = next;
       draw();
       root.scrollTop = 0;
@@ -114,6 +115,7 @@
     }
     function changeModule(id) {
       group = modules.find(item => item.id === id);
+      returnPoint = null;
       share({ moduleId:group?.id });
       impactChange = "";
       selectedScenario = null;
@@ -213,15 +215,32 @@
     // Evidence and diff share a single file index from the renderer.
     const badge = risk => span("severity " + risk.severity, risk.severity);
     const where = a => a.file + ":" + a.line + (a.end_line ? "–" + a.end_line : "");
-    let selectedRisk, selectedPath, anchor;
+    let selectedRisk, selectedPath, anchor, returnPoint;
     let severity = "", origin = "", fileMode = "all";
     function openFile(path, focus = null) {
+      if (tab !== "diff") {
+        const controls = [...root.querySelectorAll("main button")];
+        returnPoint = { tab, group, top:window.scrollY, inner:root.scrollTop,
+          index:controls.indexOf(document.activeElement) };
+      }
       if (!shownFiles().some(f => f.path === path)) group = null;
       selectedPath = path;
       anchor = focus;
       share({ file:path, focus });
       fileMode = "all";
       go("diff");
+    }
+    function returnFromFile() {
+      const point = returnPoint;
+      group = point.group;
+      go(point.tab);
+      const control = root.querySelectorAll("main button")[point.index];
+      for (let parent = control?.closest("details"); parent; parent = parent.parentElement?.closest("details")) {
+        parent.open = true;
+      }
+      control?.focus({ preventScroll:true });
+      root.scrollTop = point.inner;
+      window.scrollTo(0, point.top);
     }
     function openRisk(f) {
       if (!risks().includes(f)) group = null;
@@ -297,7 +316,9 @@
       const menu = box("panel choice-list", heading("变更文件", batch.length),
         batch.map(f => choice([span("path", f.path), " ", counts([f])], file === f,
           () => openFile(f.path), "module")));
-      const tools = box("row pad", el("strong", "path", file.path), counts([file]),
+      const tools = box("row pad", returnPoint &&
+        button("← 返回" + tabs.get(returnPoint.tab)[0], returnFromFile, "link"),
+        el("strong", "path", file.path), counts([file]),
         span("spacer"), select("代码视图", [["all","统一 Diff"], ["old","仅改前"], ["new","仅改后"]],
           fileMode, value => { fileMode = value; draw(); }),
         sourceLink(file, fileMode === "all" || fileMode === focus?.side ? focus : {side:fileMode}),
@@ -355,7 +376,11 @@
           code.append(expand);
         }
       }
-      if (target) afterDraw = () => requestAnimationFrame(() => target.scrollIntoView({block:"center"}));
+      if (target) afterDraw = () => requestAnimationFrame(() => {
+        target.tabIndex = -1;
+        target.focus({preventScroll:true});
+        target.scrollIntoView({block:"center"});
+      });
       return code;
     }
 
