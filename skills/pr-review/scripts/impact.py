@@ -16,6 +16,7 @@ _HELPERS = Path(__file__).resolve().with_name("impact")
 _LIMIT_FILES = 3000
 _LIMIT_BYTES = 24 * 1024 * 1024
 _LIMIT_SOURCE = 1024 * 1024
+TS_JS_SUFFIXES = (".ts", ".tsx", ".js", ".jsx", ".mts", ".cts", ".mjs", ".cjs")
 _SKIP_DIRS = {".git", "node_modules", "vendor", ".next", ".yarn"}
 
 
@@ -51,8 +52,10 @@ def _git(repo: Path, env: dict, *args: str, data: bytes = b"") -> bytes:
 
 def _source_files(repo, revision, paths, suffixes, env, include_untracked=False):
     """Transfer bounded source text, never paths that an analyzer needs to open."""
+    manifest = "go.mod" if ".go" in suffixes else "package.json"
+
     def relevant(path):
-        return (path.endswith(suffixes) or (".go" in suffixes and Path(path).name == "go.mod")) and not (
+        return (path.endswith(suffixes) or Path(path).name == manifest) and not (
             _SKIP_DIRS.intersection(Path(path).parts)
         )
 
@@ -78,7 +81,7 @@ def _source_files(repo, revision, paths, suffixes, env, include_untracked=False)
     texts = {}
     queued = []
     total = 0
-    for path in sorted(entries, key=lambda p: (p not in paths, Path(p).name != "go.mod", p)):
+    for path in sorted(entries, key=lambda p: (p not in paths, Path(p).name != manifest, p)):
         if len(texts) + len(queued) >= _LIMIT_FILES:
             break
         try:
@@ -141,6 +144,50 @@ def _typescript(repo, env):
     return [_tool("node", repo, env), str(_HELPERS / "callers.cjs"), str(compiler.resolve())]
 
 
+def _package_paths(files, notes=None):
+    """Map unique package names to a source entry already in the bounded snapshot."""
+    packages = {}
+    for path in [p for p in files if Path(p).name == "package.json"]:
+        try:
+            config = json.loads(files.pop(path))
+        except (ValueError, RecursionError):
+            continue
+        name = config.get("name") if isinstance(config, dict) else None
+        if not isinstance(name, str) or not re.fullmatch(r"(?:@[\w.-]+/)?[\w-][\w.-]*", name):
+            continue
+        if name in packages:
+            packages[name] = None  # Ambiguous names must not depend on traversal order.
+            continue
+        packages[name] = None
+        root = path.removesuffix("package.json")
+        exports = config.get("exports")
+        if isinstance(exports, dict) and any(k.startswith(".") for k in exports):
+            exports = exports.get(".")  # Never substitute a subpath for the package root.
+        if "exports" in config:
+            candidates = [exports]
+        else:
+            candidates = [config.get("source"), config.get("main"), "src/index.ts", "src/index.tsx",
+                          "src/index.js", "index.ts", "index.js"]
+        # A single TS paths entry applies to all importers. Never let the order
+        # of conditional exports silently decide between two implementations.
+        targets = set()
+        while candidates and len(targets) < 2:
+            value = candidates.pop()
+            if isinstance(value, dict):
+                candidates.extend(v for k, v in value.items() if k != "types")
+            elif isinstance(value, list):
+                candidates.extend(value)
+            elif isinstance(value, str) and "*" not in value:
+                target = root + value.removeprefix("./")
+                if target in files and not target.endswith((".json", ".d.ts", ".d.mts", ".d.cts")):
+                    targets.add(target)
+        if len(targets) == 1:
+            packages[name] = "/" + targets.pop()
+        elif targets and notes is not None:
+            notes.append(f"TypeScript/JS 本地包 {name} 有多个可用入口，未解析通过包名发起的调用。")
+    return {name: [entry] for name, entry in packages.items() if entry}
+
+
 def _edits(file):
     """Deletions occupy a gap between two surviving lines, not the next line."""
     if file.get("unavailable"):
@@ -184,9 +231,9 @@ def analyze(repo: Path, revision: str, changes: list[dict], *,
     analyzers = [
         ("Go", (".go",), _go, "需本机安装 Go 1.20+",
          "使用本仓 AST 与类型信息，未加载外部依赖或筛选构建标签。接口派发可能遗漏。"),
-        ("TypeScript/JS", (".ts", ".tsx", ".js", ".jsx", ".mts", ".cts", ".mjs", ".cjs"),
+        ("TypeScript/JS", TS_JS_SUFFIXES,
          _typescript, "需 Node.js 与仓库外的 TypeScript 编译器",
-         "仅解析快照内可见符号，未读取 tsconfig 路径别名或第三方依赖。动态调用可能遗漏。"),
+         "仅用快照中的本地包入口，未加载 tsconfig 或第三方依赖。未解析 .svelte 文件，动态调用可能遗漏。"),
     ]
     for language, suffixes, command, dependency, limits in analyzers:
         ranges = [
@@ -215,7 +262,8 @@ def analyze(repo: Path, revision: str, changes: list[dict], *,
                 notes.append(f"{language} 有变更文件未纳入分析，可能是路径、大小或版本不匹配。")
             if not files:
                 continue
-            payload = json.dumps({"files": files, "ranges": ranges}, ensure_ascii=False)
+            packages = _package_paths(files, notes) if ".ts" in suffixes else {}
+            payload = json.dumps({"files": files, "ranges": ranges, "packages": packages}, ensure_ascii=False)
             output = subprocess.run(cmd, input=payload.encode("utf-8"), cwd=_HELPERS,
                                     env=env, capture_output=True, timeout=90, check=True)
             analysis = json.loads(output.stdout)

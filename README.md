@@ -47,7 +47,7 @@ python3 -m unittest discover -s tests
 
 每种分析最多读取 3,000 个文件、总计 24 MiB，单文件不超过 1 MiB。跳过 vendor、node_modules 和符号链接。缺少工具时仍可生成其余报告。工作区快照记录是否包含未跟踪文件及仓库根路径的摘要，分析前后会核对快照。
 
-TypeScript、JavaScript 项目还需要 Node.js 和工具目录中的 TypeScript 编译器。默认寻找全局 `tsc`，也可以将 `PR_REVIEW_TYPESCRIPT` 指向受信任的绝对路径 `/path/to/typescript/lib/typescript.js`。不加载待审项目的编译器、插件、别名配置或第三方依赖。动态调用需要人工确认。
+TypeScript、JavaScript 项目还需要 Node.js 和工具目录中的 TypeScript 编译器。默认寻找全局 `tsc`，也可以将 `PR_REVIEW_TYPESCRIPT` 指向受信任的绝对路径 `/path/to/typescript/lib/typescript.js`。静态读取快照内的 package.json，按唯一包名和可用源码入口查找跨包调用。不加载待审项目的编译器、插件、别名配置或第三方依赖。多个可用入口、子路径、动态调用和 .svelte 文件仍需人工确认。
 
 ### 复审更新后的 PR
 
