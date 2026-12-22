@@ -127,7 +127,7 @@ class ReviewTest(unittest.TestCase):
             self.build()
         self.issue["check_id"] = "retry"
         self.build()
-        for invalid in [dict(run_id=""), dict(result=" "), dict(id="other"),
+        for invalid in [dict(run_id=""), dict(result=" "), dict(id="other"), dict(passed=1),
                         dict(revision=self.data["revision"]["merge_base"]), dict(test="both")]:
             self.data["coverage"]["checks"] = [{**record, **invalid}]
             with self.subTest(invalid=invalid), self.assertRaises(ValueError):

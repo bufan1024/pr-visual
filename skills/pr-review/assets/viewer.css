@@ -56,6 +56,11 @@ h2 { padding:13px 18px; font-size:15px; line-height:1.45; display:flex; gap:9px;
   align-items:center; border-bottom:1px solid var(--edge) }
 .count, .kind { color:var(--dim); background:var(--wash); padding:2px 7px; border-radius:5px; font-size:12px }
 .intro { display:flex; align-items:center; gap:24px; padding:22px 24px; border-left:4px solid var(--teal) }
+.verdict { margin:0 2px; gap:5px 10px }
+.verdict strong { color:var(--teal) }
+.verdict.manual strong { color:var(--amber) }
+.verdict.changes { padding:9px 13px; background:var(--rose); border-radius:7px }
+.verdict.changes strong { color:var(--red) }
 .story { flex:1 }
 .story p { margin-top:5px; font-size:16px; font-weight:550 }
 .stats { display:grid; grid-template-columns:repeat(4,1fr); min-width:42% }

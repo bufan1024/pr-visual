@@ -240,11 +240,14 @@
         box("", el("strong", pending ? "amber" : "", pending), "待核实"),
         box("", el("strong", "", past), "历史问题"),
         box("", el("strong", "", checked + "/" + batch.length), "AI 已检查文件", meter));
+      const verdict = reviewVerdict(data);
       const cases = shownScenarios();
       const noChanges = !changes.some(c => !group || c.module === group.id);
       return box("stack",
         box("intro panel", box("story", span("eyebrow", group ? group.title : "审查摘要"),
           el("p", "", group ? group.summary : data.summary || "未提供摘要")), stats),
+        box("row verdict " + verdict.state, span("secondary", "整份报告"),
+          el("strong", "", verdict.label), span("secondary", verdict.reasons.join(" · "))),
         data.incremental && button("增量复核 · 新增 " + data.incremental.added.length +
           " · 状态变化 " + list(data.incremental.updated).length + " · 未再报告 " +
           data.incremental.absent.length + " →", () => go("updates"), "link"),
