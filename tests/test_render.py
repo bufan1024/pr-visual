@@ -42,3 +42,22 @@ class RenderTest(unittest.TestCase):
         data["summary"] = "</script><script>alert(1)</script>"
         self.assertNotIn(data["summary"], shell(data))
         self.assertIn("<!--MCP_BRIDGE-->", shell())
+
+    def test_supplement_is_a_new_report_for_one_finding(self):
+        data = fixture()
+        original = ROOT / "examples/refund.json"
+        row = data["findings"][0]
+        note = dict(snapshot_id=data["snapshot_id"], finding_id=row["id"], evidence="补查了调用方")
+        with tempfile.TemporaryDirectory() as tmp:
+            target = Path(tmp) / "recheck.json"
+            command = CLI + ["supplement", "--input", str(original), "--note", "-", "--output", str(target)]
+            for bad in [dict(snapshot_id="stale"), dict(finding_id="missing"),
+                        dict(severity="P0"), dict(evidence=""), dict(evidence=row["evidence"][0])]:
+                result = subprocess.run(command, input=json.dumps({**note, **bad}).encode(), capture_output=True)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertFalse(target.exists())
+            subprocess.check_output(command, input=json.dumps(note).encode())
+            self.assertEqual(fixture(), data)
+            row["evidence"].append(note["evidence"])
+            self.assertEqual(json.loads(target.read_text(encoding="utf8")), data)
+            self.assertIn("window.renderReview", target.with_suffix(".html").read_text(encoding="utf8"))

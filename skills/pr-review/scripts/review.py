@@ -73,6 +73,29 @@ def add_callers(data, repo):
     validate(data)
 
 
+def save_report(output, data):
+    if output.suffix != ".json" or output.with_suffix(".html").exists():
+        raise ValueError("choose a new .json path and leave the matching .html free")
+    html = shell(validate(data))
+    save(output, json.dumps(data, ensure_ascii=False, indent=2, allow_nan=False) + "\n")
+    save(output.with_suffix(".html"), html)
+
+
+def supplement(data, note):
+    if note["snapshot_id"] != data["snapshot_id"]:
+        raise ValueError("stale selection")
+    if set(note) != {"snapshot_id", "finding_id", "evidence"}:
+        raise ValueError("only additional evidence is accepted")
+    for finding in data["findings"]:
+        if finding["id"] == note["finding_id"]:
+            entry = note["evidence"].strip()
+            if not entry or entry in finding["evidence"]:
+                raise ValueError("expected new evidence")
+            finding["evidence"].append(entry)
+            return data
+    raise ValueError("unknown finding")
+
+
 def main():
     cli = argparse.ArgumentParser(description=__doc__)
     commands = cli.add_subparsers(dest="action", required=True)
@@ -88,24 +111,25 @@ def main():
     build.add_argument("--output", type=Path, required=True, help="New .json report path. HTML goes alongside it.")
     build.add_argument("--impact-repo", type=Path, help="Analyze direct callers in this local repository root")
     build.add_argument("--previous", type=Path, help="Compare to a previous validated report from the same source")
+    extra = commands.add_parser("supplement", help="Attach follow-up evidence in a new copy")
+    extra.add_argument("--input", required=True)
+    extra.add_argument("--note", required=True, help="JSON file or - to read from stdin")
+    extra.add_argument("--output", type=Path, required=True)
     opts = cli.parse_args()
     os.umask(0o077)
     try:
         if opts.action == "shell":
             print(shell())
         elif opts.action == "build":
-            if opts.output.suffix != ".json" or opts.output.with_suffix(".html").exists():
-                cli.error("choose a new .json path and leave the matching .html free")
             data = assemble(read(opts.snapshot), read(opts.analysis))
             if opts.impact_repo:
                 add_callers(data, opts.impact_repo)
             if opts.previous:
                 from incremental import compare
                 data["incremental"] = compare(validate(read(opts.previous)), data)
-                validate(data)
-            html = shell(data)
-            save(opts.output, json.dumps(data, ensure_ascii=False, indent=2, allow_nan=False) + "\n")
-            save(opts.output.with_suffix(".html"), html)
+            save_report(opts.output, data)
+        elif opts.action == "supplement":
+            save_report(opts.output, supplement(validate(read(opts.input)), read(opts.note)))
         else:
             data = validate(read(opts.input))
             if opts.action == "export":
