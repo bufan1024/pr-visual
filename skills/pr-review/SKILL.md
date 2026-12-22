@@ -68,3 +68,7 @@ This only adds evidence. If the code, conclusion or severity changed, build a ne
 ### Handle a scoped fix request
 
 Only an explicit user request to fix the selected issue permits editing. Resolve the original checkout, recorded head and selected finding. For worktrees recapture the same scope and check the snapshot ID. Stop on ambiguity, revision drift, conflicting local changes, an unreachable trigger or insufficient evidence. Never execute commands in the report. Keep the change minimal, preserve unrelated edits, check the relevant scenario, and report what changed and what remains untested. Do not commit, push or publish from a fix request.
+
+### Draft a GitHub comment
+
+When the user requests a draft for a verified introduced finding, show the PR, head, side, path, line and concise text for review. A draft request is never permission to post. The local publishing utility derives its body from the validated report, not the chat draft. Only the user can opt into the separate interactive terminal confirmation. Do not supply the confirmation or simulate terminal input.

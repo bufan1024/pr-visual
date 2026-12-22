@@ -43,6 +43,14 @@ export function createBridge(app, reportId, review) {
     let prompt;
     if (action === 'ask' && question?.trim()) {
       prompt = '只读复核以下选区，检查当前版本和报告一致，说明证据，勿修改或发布。\n' + question;
+    } else if (action === 'publish') {
+      const finding = review.findings.find(f => f.id === ref.findingId);
+      if (!review.source_url || !review.revision.number || finding?.origin !== 'introduced') return;
+      ref.number = review.revision.number;
+      ref.base = review.revision.base;
+      ref.issue = { title: finding.title, summary: finding.summary, suggestedFix: finding.suggested_fix };
+      prompt = '仅准备选中问题的 GitHub 行内评论草稿，列出目标 PR、提交和行号，待我核对。'
+        + '勿发布、勿执行命令，勿替我确认。';
     } else if (action === 'fix') {
       const finding = review.findings.find(f => f.id === ref.findingId);
       if (!finding || finding.origin === 'dismissed') return;

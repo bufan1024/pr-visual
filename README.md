@@ -1,6 +1,6 @@
 # PR Visual
 
-给编程 Agent 使用的可视化代码审查工具。目标是从业务变更进入，沿着调用关系查看风险，再回到对应版本的代码。
+给编程 Agent 使用的可视化代码审查工具。从业务变更和场景对比开始，沿着调用关系查看风险，再回到对应版本的代码。
 
 ## 开发进度
 
@@ -18,11 +18,13 @@
 
 ## 本地使用
 
-需要 Python 3.10+ 和 Git。读取 GitHub PR 时需要已登录且能读取目标仓库的 GitHub CLI。依赖从宿主会话获取推理能力，离线查看 HTML 不需要调用模型。
+需要 Python 3.10+ 和 Git。读取 GitHub PR 时需要已登录且能读取目标仓库的 GitHub CLI。AI 审查使用当前 Agent 的推理能力，离线查看 HTML 不需要调用模型。
 
-在检出的项目目录中运行以下命令，把 Skill 加入 Codex 的本地插件市场。
+在下面的 V0.3 集成分支安装。已有检出目录时跳过前两条命令。
 
 ```sh
+git clone --branch codex/publish-review https://github.com/bufan1024/pr-visual.git
+cd pr-visual
 codex plugin marketplace add .
 codex plugin add pr-visual@pr-visual-local
 ```
@@ -85,3 +87,9 @@ npm --prefix mcp test
 ### 追问后补充证据
 
 可以让 Agent「把刚核实的调用方和测试结果补进这个问题，另存一份报告」。`review.py supplement` 校验选区快照和问题 ID，只向原问题的证据列表附加一条说明，写入新的 JSON 和 HTML。原始报告保留。代码、问题结论或风险等级有变化时重新审查。
+
+### 处理选中的问题
+
+- **追问 Agent** 会先展示定位和问题，确认后在宿主对话中查询。纯 HTML 支持复制请求。
+- **请求修复** 由当前 Agent 复核对应版本、修改工作区、运行测试。请求不包含推送或发布授权。
+- **准备评论** 仅对 GitHub PR 中本次引入的问题显示。MCP 工具保持只读。实际发布单条评论需要用户在交互式终端核对报告生成的正文、账号、PR 和提交，详见[发布步骤](mcp/README.md#在-github-发布一条行内评论)。

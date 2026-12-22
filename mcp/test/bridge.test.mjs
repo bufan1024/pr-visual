@@ -67,3 +67,23 @@ test('fix requests are explicit, scoped to one issue and ignore generated comman
   assert.doesNotMatch(text, /never forward/);
   assert.equal(JSON.parse(text.split('\n').at(-1)).findingId, 'f1');
 });
+
+test('publish intent only requests a draft from the host', async () => {
+  const { messages, app } = host();
+  const pr = {
+    ...report, source_url: 'https://github.com/demo-org/sample/pull/17',
+    revision: { head, repo:'demo-org/sample', number:17, base:'b'.repeat(40) },
+    findings: [{ ...report.findings[0], origin:'introduced' }],
+  };
+  const bridge = createBridge(app, 'example', pr);
+  const old = createBridge(app, 'example', { ...pr, findings:[{ ...pr.findings[0], origin:'existing' }] });
+  assert.equal(await old.request('publish', selection, ''), false);
+  assert.equal(await bridge.request('publish', {}, ''), false);
+  assert.ok(await bridge.request('publish', selection, 'never forward'));
+  assert.equal(messages.length, 1);
+  assert.match(messages[0].content[0].text, /草稿.*勿发布/);
+  const ref = JSON.parse(messages[0].content[0].text.split('\n').at(-1));
+  assert.equal(ref.number, 17);
+  assert.equal(ref.base, pr.revision.base);
+  assert.doesNotMatch(JSON.stringify(messages), /never forward/);
+});
