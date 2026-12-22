@@ -1308,7 +1308,7 @@
       const patchByPath = new Map(list(patches).map(f => [f.path, f]));
       const resolved = new Map();
       for (const record of checks.values()) {
-        for (const id of list(record.resolves)) resolved.set(id, record.id);
+        if (record.passed === true) for (const id of list(record.resolves)) resolved.set(id, record.id);
       }
       const repo = data.source_url && "https://github.com/" + revision.repo;
       const state = f => [f.severity, label(f.origin), label(f.verification)].join(" · ");
@@ -1364,7 +1364,7 @@
           box("row", el("strong", "", "上轮 → 本轮"), span("mono", short(previous_head), " → ", short(revision.head)),
             repo && previous_head !== revision.head &&
               external(repo + "/compare/" + previous_head + ".." + revision.head, "在 GitHub 对比")),
-          el("p", "secondary", "按问题 ID 比较全部模块。新报告的问题可能早已存在。只有附上本轮修复验证记录才标为已验证修复。"),
+          el("p", "secondary", "按问题 ID 比较全部模块。新报告的问题可能早已存在。本轮修复验证记录明确通过时才标为已验证修复。"),
           !patches && box("notice", patch_note || "旧版报告没有附两轮间的代码差异。")),
         current("新报告", added),
         updated.length > 0 && box("panel", heading("状态变化", updated.length), paged("状态变化", updated, part => part.map(old =>

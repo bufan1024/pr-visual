@@ -54,7 +54,7 @@ class IncrementalTest(unittest.TestCase):
                     dict(file=issue["anchor"]["file"], reason="not checked")])
             if sha == "e":
                 current["coverage"]["checks"] = [dict(id="retry", revision=sha * 40, test="TestRetry",
-                                                       result="Passed", resolves=[issue["id"]])]
+                                                       result="Passed", passed=True, resolves=[issue["id"]])]
             current["incremental"] = compare(previous, current)
             previous = validate(current)
             absent = current["incremental"]["absent"]
@@ -189,6 +189,29 @@ class IncrementalTest(unittest.TestCase):
         self.assertEqual(delta["added"], [])
         self.assertIn("工作区", delta["patch_note"])
 
+    def test_inconclusive_check_cannot_close_pending_finding(self):
+        from collect_diff import snapshot
+        from validate_review import validate
+
+        self.after.update(findings=[], scenarios=[])
+        rev = self.after["revision"]
+        self.after["snapshot_id"] = snapshot(rev, self.after["files"], self.after["original_title"])["snapshot_id"]
+        check = dict(id="retry", revision=rev["head"], test="TestRetry",
+                     result="Timed out", resolves=["early-claim"])
+        self.after["coverage"]["checks"] = [check]
+        self.after["incremental"] = compare(self.before, self.after)
+        validate(self.after)  # Legacy report has no pass flag.
+        with self.assertRaisesRegex(ValueError, "passed=true"):
+            validate(self.after, building=True)
+        third = compare(self.after, self.after)
+        self.assertEqual([a["id"] for a in third["absent"]], ["early-claim"])
+        check["passed"] = False
+        with self.assertRaisesRegex(ValueError, "passed=true"):
+            validate(self.after)
+        check.update(passed=True, result="Passed")
+        validate(self.after, building=True)
+        self.assertEqual(compare(self.after, self.after)["absent"], [])
+
     def test_resolution_requires_a_check_and_a_previous_absent_finding(self):
         from validate_review import validate
         from collect_diff import snapshot
@@ -197,7 +220,7 @@ class IncrementalTest(unittest.TestCase):
         self.after["snapshot_id"] = snapshot(self.after["revision"], self.after["files"],
                                               self.after["original_title"])["snapshot_id"]
         record = dict(id="retry", revision=self.after["revision"]["head"], test="TestRetry",
-                      result="Second delivery recovered", resolves=["early-claim"])
+                      result="Second delivery recovered", passed=True, resolves=["early-claim"])
         self.after["coverage"]["checks"] = [record]
         with self.assertRaisesRegex(ValueError, "previous review"):
             validate(self.after)

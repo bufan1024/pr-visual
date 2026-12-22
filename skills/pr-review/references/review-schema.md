@@ -82,7 +82,7 @@ Use exactly one of `test` or `run_id`, both expressed as strings. Record the obs
 
 Set optional `passed` on a check to true only when the expected behavior was verified. Recording a reproduced defect is insufficient. Use false for a failed expectation or omit the field if unknown. A failed check cannot resolve an issue. The viewer derives guidance from the entire report. Only a reviewer's explicit decision may authorize a merge.
 
-For a repeat review, a check may include `"resolves":["previous-finding-id"]` if it verifies the original failure no longer occurs. Include the trigger and expected outcome in `result`. Each ID must be absent from the current findings and either active or still pending in the report passed to `--previous`. Inspect both `findings` and `incremental.absent` from that report. Pending issues keep their original coordinates across reviews until verified fixed or reported with the same ID, including an explicit `dismissed` finding with counterevidence.
+For a repeat review, a check may include `"resolves":["previous-finding-id"]` only when it verifies the original failure no longer occurs and has `"passed":true`. A legacy resolution without a pass flag remains pending. Include the trigger and expected outcome in `result`. Each ID must be absent from the current findings and either active or still pending in the report passed to `--previous`. Inspect both `findings` and `incremental.absent` from that report. Pending issues keep their original coordinates across reviews until verified fixed or reported with the same ID, including an explicit `dismissed` finding with counterevidence.
 
 ## Compare paths
 

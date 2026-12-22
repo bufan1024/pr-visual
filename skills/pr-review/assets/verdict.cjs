@@ -2,7 +2,7 @@
 function reviewVerdict(report) {
   const { findings, coverage, files, changes, scenarios = [], acceptance = [], incremental } = report;
   const checks = new Map((coverage.checks || []).map(c => [c.id, c]));
-  const resolved = new Set([...checks.values()].flatMap(c => c.resolves || []));
+  const resolved = new Set([...checks.values()].flatMap(c => c.passed === true ? c.resolves || [] : []));
   const introduced = findings.filter(f => f.origin === "introduced");
   const blockers = introduced.filter(f => ["P0", "P1"].includes(f.severity) &&
     (f.verification === "static" ? f.comparison : checks.has(f.check_id)));
