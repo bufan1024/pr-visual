@@ -72,6 +72,7 @@
     const countsFor = m => list(m.files).map(path => paths.get(path)).filter(Boolean);
     const tabs = new Map([
       ["overview", ["概览", overview]],
+      ["scenarios", ["场景对比", scenarioView]],
       ["findings", ["审查问题", findingsView]],
       ["diff", ["代码 Diff", diffView]]
     ]);
@@ -97,6 +98,7 @@
     }
     function changeModule(id) {
       group = modules.find(item => item.id === id);
+      selectedScenario = null;
       selectedRisk = null;
       selectedPath = null;
       anchor = null;
@@ -166,6 +168,7 @@
           el("p", "", group ? group.summary : data.summary || "未提供摘要")), stats),
         box("coverage", span("eyebrow", "验证"), coverage.tests || "未提供测试结果",
           checked < batch.length && span("amber", "未覆盖 " + (batch.length - checked) + " 个文件")),
+        changeSummary(),
         active().length > 0 && box("panel", heading("优先关注", active().length),
           active().slice(0, 3).map(f => riskLink(f)),
           active().length > 3 && button("查看全部问题 →", () => go("findings"), "module link")),
@@ -227,7 +230,7 @@
         select("风险级别", [["","全部级别"], ...["P0","P1","P2","P3"].map(k => [k,k])],
           severity, v => { severity = v; draw(); }),
         span("secondary", "共 " + batch.length + " 条"));
-      const menu = box("panel", batch.map(f =>
+      const menu = box("panel choice-list", batch.map(f =>
         choice([badge(f), " ", f.title], f === current, () => { selectedRisk = f; draw(); }, "module")));
       return box("stack", filters, current ?
         box("columns", menu, box("wide", riskDetail(current))) :
@@ -310,6 +313,60 @@
       }
       if (target) afterDraw = () => requestAnimationFrame(() => target.scrollIntoView({block:"center"}));
       return code;
+    }
+
+    const scenarios = list(data.scenarios);
+    const shownScenarios = () => subset(scenarios, "changes");
+    let selectedScenario;
+    function changeSummary() {
+      const items = changes.filter(c => !group || c.module === group.id);
+      if (!items.length) return null;
+      return box("panel", heading("行为变更", items.length), items.map(c => {
+        const links = scenarios.filter(s => list(s.changes).includes(c.id));
+        const item = el("details", "change",
+          el("summary", "", c.title),
+          box("behavior", box("", span("eyebrow", "改动前"), el("p", "", c.before)),
+            box("", span("eyebrow", "改动后"), el("p", "", c.after))),
+          box("row actions", list(c.anchors).map(evidence),
+            links.map(s => button(s.title + " ↗", () => showScenario(s), "link"))));
+        item.open = items.length === 1;
+        return item;
+      }));
+    }
+    function showScenario(item) {
+      if (!shownScenarios().includes(item)) group = null;
+      selectedScenario = item;
+      go("scenarios");
+    }
+    function scenarioDetail(s) {
+      const linked = changes.filter(c => list(s.changes).includes(c.id));
+      const related = findings.filter(f => list(s.findings).includes(f.id));
+      return box("panel pad prose",
+        box("row", el("h3", "", s.title), span("kind", label(s.verification))),
+        box("", el("strong", "", "输入与前提"), el("p", "", s.input)),
+        box("behavior", box("", span("eyebrow", "改动前"), el("p", "", s.before)),
+          box("", span("eyebrow", "改动后"), el("p", "", s.after))),
+        linked.map(c => box("row", c.title, list(c.anchors).map(evidence))),
+        related.map(riskLink));
+    }
+    function scenarioView() {
+      const batch = shownScenarios();
+      if (!batch.length) return empty("当前范围没有报告场景。");
+      const s = batch.includes(selectedScenario) ? selectedScenario : batch[0];
+      const table = el("table", "cases",
+        el("thead", "", el("tr", "", ["场景", "改动前", "改动后", "验证", "关联问题"]
+          .map(col => el("th", "", col)))),
+        el("tbody", "", batch.map(item => {
+          const related = active().filter(f => list(item.findings).includes(f.id));
+          return el("tr", item === s ? "chosen" : "",
+            el("td", "", choice(item.title, s === item, () => showScenario(item), "link")),
+            el("td", "", item.before), el("td", "", item.after),
+            el("td", "", label(item.verification)),
+            el("td", "", related.length ? related.map(f =>
+              button(badge(f), () => openRisk(f), "inline", f.title)) : "—"));
+        })));
+      return box("stack", box("panel", heading("同一输入下的行为", batch.length),
+        box("table-scroll", table)), scenarioDetail(s));
     }
     draw();
   };
