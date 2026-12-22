@@ -194,11 +194,11 @@ def validate(data, *, building=False):
     for note in array(data.get("impact_notes", [])):
         text(note)
     validate_delta(data)
-    validate_graph(data.get("graph", {}), changes, scenarios)
+    validate_graph(data.get("graph", {}), changes, scenarios, building=building)
     return data
 
 
-def validate_graph(graph, changes, scenarios):
+def validate_graph(graph, changes, scenarios, *, building=False):
     states = {"added", "removed", "modified", "unchanged"}
     nodes = {}
     for node in array(graph.get("nodes", [])):
@@ -208,22 +208,39 @@ def validate_graph(graph, changes, scenarios):
         check(node["status"] in states, "invalid node status")
         if node.get("change") is not None:
             check(node["change"] in changes, "unknown node change")
+        elif building:
+            check(node["status"] == "unchanged", "changed node needs a change with code anchors")
         nodes[key] = node["status"]
-    edges = set()
+    edges = {}
+    edge_ids = set()
     for edge in array(graph.get("edges", [])):
         fields(edge, "from", "to", "status")
         a, b, state = edge["from"], edge["to"], edge["status"]
         check(a in nodes and b in nodes and state in states, "invalid edge")
         check(isinstance(edge.get("inferred", False), bool), "inferred must be boolean")
+        key = edge.get("id")
+        if key is not None:
+            check(re.fullmatch(r"[A-Za-z][A-Za-z0-9_.-]{0,79}", text(key)) and key not in edge_ids,
+                  "invalid or duplicate edge id")
+            edge_ids.add(key)
         for revision, excluded in (("before", "added"), ("after", "removed")):
             if state != excluded:
                 check(excluded not in (nodes[a], nodes[b]), "edge links a missing node")
-                edges.add((revision, a, b))
+                edges.setdefault((revision, a, b), []).append(key)
     for item in scenarios.values():
         for revision, excluded in (("before", "added"), ("after", "removed")):
             route = array(item.get(revision + "_path", []))
             check(all(n in nodes and nodes[n] != excluded for n in route), "node unavailable in scenario")
-            check(all((revision, a, b) in edges for a, b in zip(route, route[1:])), "broken scenario path")
+            count = max(0, len(route) - 1)
+            choices = array(item.get(revision + "_edges", [None] * count))
+            check(len(choices) == count, "scenario edge count must match path")
+            for a, b, choice in zip(route, route[1:], choices):
+                options = edges.get((revision, a, b))
+                check(options, "broken scenario path")
+                if choice is not None:
+                    check(choice in options, "edge does not match scenario path")
+                elif building:
+                    check(len(options) == 1, f"ambiguous {revision} path {a} -> {b}: specify {revision}_edges")
 
 
 def assemble(snap, analysis):
