@@ -174,7 +174,7 @@ tr:last-child td { border-bottom:0 }
 }
 
 .graph .pad { padding:13px 17px }
-.modes { display:flex; gap:3px; border-radius:8px; padding:3px; background:var(--wash) }
+.modes { display:flex; flex-wrap:wrap; gap:3px; border-radius:8px; padding:3px; background:var(--wash) }
 .mode { border-radius:5px; padding:5px 12px; color:var(--dim); font-size:13px; font-weight:600 }
 .mode[aria-pressed=true] { background:var(--card); box-shadow:0 1px 4px #00112515; color:var(--teal) }
 .key, .path-steps { padding:0 18px 11px; font-size:13px }
@@ -182,6 +182,22 @@ tr:last-child td { border-bottom:0 }
 .kind.added { color:var(--green); background:var(--mint) }
 .kind.modified { color:var(--amber); background:var(--cream) }
 .graph-grid { display:grid; grid-template-columns:minmax(0,1fr) minmax(255px,28%); border-block:1px solid var(--edge) }
+.paired-scroll { overflow:auto; max-height:60vh }
+.parallel { table-layout:fixed }
+.parallel td { padding:4px; vertical-align:top }
+.parallel td + td, .parallel th + th { border-left:1px solid var(--edge) }
+.parallel .pivot td { background:var(--cream) }
+.parallel .gap { text-align:center; vertical-align:middle; color:var(--dim) }
+.parallel .step { display:grid; grid-template-columns:2em minmax(0,1fr); align-items:baseline;
+  width:100%; padding:9px; border-radius:6px; color:var(--ink) }
+.step .mono { color:var(--dim) }
+.step .secondary { grid-column:2 }
+.parallel .step:hover { background:var(--wash) }
+.parallel .step[aria-pressed=true] { background:var(--tint); box-shadow:inset 3px 0 var(--teal) }
+@media(max-width:520px) {
+  .modes { display:grid; grid-template-columns:repeat(2,auto) }
+  .parallel .step { padding:6px; grid-template-columns:1.5em minmax(0,1fr) }
+}
 .graph-area { position:relative; min-height:clamp(360px,53vh,720px); background-color:var(--paper);
   background-image:radial-gradient(var(--edge) 1px, transparent 1px); background-size:15px 15px }
 .canvas { position:absolute; inset:0 0 39px }
