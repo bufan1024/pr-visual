@@ -188,7 +188,12 @@ function keep() { update(0) }
         self.write("lib/src/store.ts", "export function update(v: number) { return v + 1 }")
         self.write("ui/view.ts", caller.replace("update(2)", "update(3)"))
         head = self.commit()
+        from review import preview_callers
         snap = local(self.repo, base)
+        preview = preview_callers(snap, self.repo)
+        self.assertEqual(preview["snapshot_id"], snap["snapshot_id"])
+        self.assertEqual({c["target_file"] for c in preview["calls"]}, {"lib/src/store.ts"})
+        self.assertEqual([c["caller_status"] for c in preview["calls"]], ["function", "line", "unchanged"])
         diff = snap["files"]
         changes = [change("save", "lib/src/store.ts", 1)]
         for extra in [[], change("caller", "ui/view.ts", 4)["anchors"]]:

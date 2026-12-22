@@ -11,7 +11,7 @@ from pathlib import Path
 # The installed skill is the source of helpers, never the reviewed checkout.
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
-from validate_review import assemble, validate
+from validate_review import assemble, inventory, validate
 
 ASSETS = HERE.parent / "assets"
 MCP_LIMIT = 16 * 1024 * 1024  # mcp/reports.mjs
@@ -72,7 +72,34 @@ def add_callers(data, repo):
                            include_untracked=untracked)
     verify()
     data.update(impact=calls, impact_notes=notes)
-    validate(data)
+
+
+def preview_callers(snap, repo):
+    """Find candidates before the agent has picked any evidence anchors."""
+    from impact import TS_JS_SUFFIXES
+
+    inventory({**snap, "original_title": snap["title"]})
+    targets, skipped = [], []
+    for file in snap["files"]:
+        if file.get("unavailable") or not file["additions"] or not file["path"].endswith((".go", *TS_JS_SUFFIXES)):
+            skipped.append(file["path"])
+            continue
+        anchors = []
+        for row in file["rows"]:
+            if row["kind"] != "add":
+                continue
+            line = row["new"]
+            if anchors and anchors[-1]["end_line"] == line - 1:
+                anchors[-1]["end_line"] = line
+            else:
+                anchors.append(dict(file=file["path"], side="new", line=line, end_line=line))
+        if anchors:
+            targets.append(dict(id=file["path"], anchors=anchors))
+    data = {**snap, "changes": targets}
+    add_callers(data, repo)
+    for call in data["impact"]:
+        call["target_file"] = call.pop("change")
+    return dict(snapshot_id=snap["snapshot_id"], calls=data["impact"], notes=data["impact_notes"], skipped=skipped)
 
 
 def save_report(output, data):
@@ -113,6 +140,10 @@ def main():
     render = commands.add_parser("render")
     render.add_argument("--input", required=True)
     render.add_argument("--output", type=Path, required=True)
+    impact = commands.add_parser("impact", help="Find direct callers before writing the analysis")
+    impact.add_argument("--snapshot", required=True)
+    impact.add_argument("--impact-repo", type=Path, required=True)
+    impact.add_argument("--output", type=Path, required=True)
     build = commands.add_parser("build")
     build.add_argument("--snapshot", required=True)
     build.add_argument("--analysis", required=True)
@@ -128,6 +159,9 @@ def main():
     try:
         if opts.action == "shell":
             print(shell())
+        elif opts.action == "impact":
+            result = preview_callers(read(opts.snapshot), opts.impact_repo)
+            save(opts.output, json.dumps(result, ensure_ascii=False, indent=2) + "\n")
         elif opts.action == "build":
             data = assemble(read(opts.snapshot), read(opts.analysis))
             if opts.impact_repo:

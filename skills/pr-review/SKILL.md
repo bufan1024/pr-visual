@@ -21,7 +21,19 @@ Use one command. GitHub URLs require authenticated GitHub CLI. For branch review
 
 ## 2. Explain the change
 
-Read the PR intent and the captured patch. For local context use `git show <sha>:<path>` at the recorded merge base and head. For remote changes read the matching revision (and fork when needed) through GitHub. Group files by behavior across layers. Trace changed symbols, relevant unchanged callers, persistence and error handling. Call out assumptions where source is missing. Separate intended changes from regressions. Draw the relevant call path in the structured graph, including the entry, changed steps and exits. For each scenario, link its path on both sides when supported by evidence. Compare the same inputs across revisions for common, boundary and failure cases. State how each outcome was checked. Never treat an inferred path as a trace.
+Read the PR description as the author's stated intent. Check it against the captured patch. For local context use `git show <sha>:<path>` at the recorded merge base and head. For remote changes read the matching revision (and fork when needed) through GitHub.
+
+For cross-module or risky Go/TS/JS changes with a matching local repository, inspect direct callers before drawing conclusions:
+
+```sh
+python3 -I "$S/review.py" impact --snapshot "$D/snapshot.json" --impact-repo "$REPO_ROOT" --output "$D/callers.json"
+```
+
+Check the snapshot ID. Start with unchanged callers of changed functions and inspect the reported limits. This pass uses new lines only. Manually inspect removed code, callers outside supported languages and unresolved imports. No match is inconclusive.
+
+1. Group changed files by user-visible behavior. Identify the entry point, relevant unchanged callers, persistence and error exits before proposing defects. On large reviews, prioritize shared contracts and high-risk paths. Record any omissions explicitly.
+2. Compare the same input at both revisions. Cover normal, boundary and failure cases where relevant, including what should stay the same. Put the most informative cases first. Explain the intended benefit even when there are no findings.
+3. Show the shortest supported path through the changed steps and exits. Mark inferred relationships. For retries or races, describe the order of events and final observable state. Include only findings the specific scenario triggers. Distinguish parallel branches with edge IDs where necessary. Never treat an inferred path as a trace.
 
 ## 3. Check for counterexamples
 
