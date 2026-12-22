@@ -52,7 +52,9 @@ class RenderTest(unittest.TestCase):
                 self.assertEqual((path/"report.json").stat().st_mode & 0o077, 0)
             result = subprocess.check_output(CLI + ["export", "--input", "-"],
                                              input=(path / "report.json").read_bytes())
-            self.assertEqual(json.loads(result), data)
+            report = json.loads(result)
+            self.assertGreaterEqual(report.pop("build_seconds"), 0)
+            self.assertEqual(report, data)
             self.assertNotEqual(subprocess.run(build, cwd=tmp, capture_output=True).returncode, 0)
 
     def test_script_boundary(self):

@@ -61,6 +61,10 @@ Optionally include a `data_flow` array on a scenario. Each item references a cha
 
 Only use symbolic field identifiers, optionally dot-separated, up to 64 characters. Each name must occur in the first anchor on its side of the referenced change. Never include real values, credentials, addresses or payloads. Allowed sources are `parameter`, `request`, `event`, `storage`, `state`, `response`, `cache`. Optional ordered `via` steps are `validate`, `normalize`, `convert`, `mask`, `encode`, `deduplicate`. Allowed sinks are `storage`, `state`, `external`, `response`, `discard`, `cache`. Paths default to inferred. Set `inferred` to false only when code on this side directly establishes the route. Code inspection is not runtime observation.
 
+## Usage and timing
+
+When the host reports totals for this review, include the known subset of `coverage.usage` as numeric `input_tokens`, `output_tokens`, `cost_usd` and `review_seconds`. Do not guess prices, copy totals for other tasks or use zero for missing values. Build timing is measured separately by the CLI.
+
 ## Record verification
 
 Use `verification: "static"` for source reasoning and `"unverified"` for incomplete evidence. Leave out `check_id` in both cases. Keep the human-readable `coverage.tests` summary.

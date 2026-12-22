@@ -225,6 +225,18 @@
                 return button(scenario.title + " ↗", () => showScenario(scenario), "link");
               })))))));
     }
+    function usageSummary() {
+      const usage = coverage.usage || {};
+      const items = [
+        ["审查用时", usage.review_seconds, " 秒"], ["输入", usage.input_tokens, " tokens"],
+        ["输出", usage.output_tokens, " tokens"], ["记录费用", usage.cost_usd, " USD"],
+        ["分析组装", data.build_seconds, " 秒"]
+      ].filter(([,amount]) => amount != null);
+      if (!items.length) return null;
+      return el("details", "secondary", el("summary", "", "用量与耗时 · 整份报告"),
+        box("row", items.map(([name,amount,unit]) => span("", name + " " + amount + unit))),
+        "仅列已记录数据。分析组装时间包括校验和可选扫描，不含模型推理与页面渲染。");
+    }
     function overview() {
       const batch = shownFiles();
       const checked = batch.filter(f => reviewed.has(f.path) && !skipped.has(f.path)).length;
@@ -267,6 +279,7 @@
           span("kind", {completed:"已完成",partial:"部分完成",unavailable:"未执行"}[coverage.peer.status]),
           coverage.peer.summary),
         list(data.impact).length > 0 && button("查看调用分析 →", () => showImpact(""), "link"),
+        usageSummary(),
         changeSummary(),
         box("columns", modules.length > 0 && moduleList(),
           box("panel wide", heading("文件清单", batch.length),

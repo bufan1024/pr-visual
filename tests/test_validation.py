@@ -67,6 +67,16 @@ class ReviewTest(unittest.TestCase):
         del flow["before"]
         self.build()
 
+    def test_optional_usage_is_numeric_and_never_guessed(self):
+        self.assertNotIn("usage", self.build()["coverage"])
+        self.data["coverage"]["usage"] = dict(input_tokens=100, output_tokens=20, review_seconds=3.1, cost_usd=0)
+        self.assertEqual(self.build()["coverage"]["usage"]["cost_usd"], 0)
+        for usage in [dict(input_tokens=True), dict(input_tokens=-1), dict(output_tokens=1.2),
+                      dict(cost_usd=float("inf")), dict(review_seconds="1"), dict(token="x")]:
+            self.data["coverage"]["usage"] = usage
+            with self.assertRaises(ValueError):
+                self.build()
+
     def test_stale_analysis(self):
         with self.assertRaises(ValueError):
             assemble(self.data, dict(snapshot_id="old"))

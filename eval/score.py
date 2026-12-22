@@ -55,6 +55,8 @@ def assess(report, expected):
         'missed_known': [f['id'] for f in expected['findings'] if f['id'] not in detected],
         'needs_adjudication': [key for key, _, _ in findings if key not in detected.values()],
         'skipped_files': len(report['coverage']['skipped']),
+        'usage': {**report['coverage'].get('usage', {}), **({'build_seconds': report['build_seconds']}
+                                                       if 'build_seconds' in report else {})},
     }
 
 
