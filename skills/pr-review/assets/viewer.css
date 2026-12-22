@@ -141,6 +141,9 @@ select[aria-label="切换场景"] { font-size:16px; font-weight:650 }
 .behavior > div + div { background:var(--tint) }
 .notice { color:var(--amber); padding:10px 16px; background:var(--cream) }
 .code { overflow-x:auto; border-top:1px solid var(--edge) }
+.code.virtual { --row-height:23px; position:relative; max-height:min(65vh,880px); overflow:auto;
+  overflow-anchor:none }
+.code.virtual .line { height:var(--row-height); line-height:var(--row-height) }
 .code .tile { position:sticky; left:0; font-size:13px; background:var(--wash); border-left:3px solid var(--red) }
 .line { display:grid; grid-template-columns:4em 4em 2em 1fr; font:12px/1.85 var(--mono); width:max-content; min-width:100% }
 .line span { text-align:right; color:var(--dim); padding-right:9px; user-select:none }
