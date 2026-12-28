@@ -35,6 +35,7 @@ class ParallelTest(unittest.TestCase):
                 browser("--allow-file-access", "open", "about:blank")
                 browser("set", "viewport", "360", "800")
                 browser("open", page.as_uri())
+                click("行为")
                 click("业务流程")
                 click("并排对比")
                 self.assertEqual(browser("get", "count", ".parallel .pivot .gap"), "1")

@@ -164,6 +164,17 @@
       ["notes", ["本地笔记", notesView, "笔记"]]
     ]);
     if (data.incremental) tabs.set("updates", ["增量复核", updatesView, "复核"]);
+    // The top bar carries four reading steps. Pages that answer the same
+    // question share one entry and switch beneath the title.
+    const views = [
+      ["overview", "概览", ["overview"]],
+      ["behavior", "行为", ["scenarios", "graph"]],
+      ["findings", "问题", ["findings"]],
+      ["changes", "代码对比", ["diff", "impact"]],
+      ["updates", "复核", ["updates"]]
+    ].filter(([, , members]) => members.every(id => tabs.has(id)));
+    const viewOf = id => views.find(([, , members]) => members.includes(id));
+    const lastInView = new Map();
     let tab = "overview";
     let group;
     let cleanup;
@@ -233,6 +244,8 @@
     function go(next = tab) {
       if (next !== "diff") returnPoint = null;
       tab = next;
+      const view = viewOf(next);
+      if (view) lastInView.set(view[0], next);
       draw();
       root.scrollTop = 0;
       window.scrollTo(0, 0);
@@ -315,8 +328,9 @@
       cleanup?.();
       cleanup = null;
       const frame = el("main", "");
-      const nav = el("nav", "row", [...tabs].map(([id, [name, , compact]]) => {
-        const control = choice([span("full", name), span("short", compact)], tab === id, () => go(id), "tab");
+      const nav = el("nav", "row", views.map(([id, name, members]) => {
+        const control = choice([span("full", name), span("short", name)], members.includes(tab),
+          () => go(lastInView.get(id) || members[0]), "tab");
         control.setAttribute("aria-label", name);
         if (id === "findings") {
           const count = active().length;
@@ -339,6 +353,7 @@
       const bar = el("header", "top", box("mast row",
         button([span("mark"), span("", "PR Visual")], () => preferences(true), "wordmark", "PR Visual"),
         nav, box("row tools", button("Aa", () => preferences(), "tool type", "阅读设置"),
+          button("笔记", () => go("notes"), "tool note", "本地笔记"),
           button(icon(root.dataset.theme === "dark" ? "sun" : "moon"),
             () => paper(root.dataset.theme === "dark" ? "paper" : "dark"), "tool theme", "切换明暗主题"),
           focus)));
@@ -350,12 +365,17 @@
         tab !== "overview" && progressText());
       const title = tab === "overview" ?
         box("title hero", box("story", meta, el("h1", "", data.title || "代码审查"),
-          el("p", "", group ? group.summary : data.summary)), box("landscape")) :
+          el("p", "", group ? group.summary : data.summary))) :
         box("title subhead", box("", button("← " + data.title, () => go("overview"), "link back"),
-          el("h1", "", tabs.get(tab)[0])), meta);
+          el("h1", "", viewOf(tab)?.[1] || tabs.get(tab)[0])), meta);
       root.replaceChildren(bar, box("page", title, frame));
       const current = nav.querySelector('[aria-pressed="true"]');
-      nav.scrollLeft = current.offsetLeft - nav.offsetLeft - (nav.clientWidth - current.offsetWidth) / 2;
+      if (current) nav.scrollLeft = current.offsetLeft - nav.offsetLeft - (nav.clientWidth - current.offsetWidth) / 2;
+      const view = viewOf(tab);
+      if (view && view[2].length > 1) {
+        frame.append(box("row modes view-switch", view[2].map(id =>
+          choice(tabs.get(id)[0], tab === id, () => go(id), "mode"))));
+      }
       frame.append(tabs.get(tab)[1]());
       afterDraw?.();
       afterDraw = null;
@@ -598,6 +618,7 @@
       const next = mode !== "before" && sample.some(r => r.new != null);
       const code = box("snippet");
       if (old && next) code.classList.add(unified ? "unified" : "paired");
+      const emphasis = emphasisMap(sample);
       function cell(row, side) {
         if (!row) return box("blank");
         const number = row[side];
@@ -605,7 +626,8 @@
         const sign = row.kind === "add" ? "+" : row.kind === "del" ? "−" : "";
         return box("snippet-line " + row.kind + (selected ? " highlight" : ""),
           side === "new" && span("peer", row.old), span("ln", number),
-          side === "old" && span("peer", row.new), span("sign", sign), el("code", "", row.text));
+          side === "old" && span("peer", row.new), span("sign", sign),
+          el("code", "", ...emphasisContent(row, emphasis)));
       }
       const before = (mode === "compare" && !next ? "删除片段" : "改前") + " · " + short(revision.merge_base);
       const after = (mode === "compare" && !old ? "新增片段" : "改后") + " · " +
@@ -881,6 +903,45 @@
         file.old_path && file.old_path !== file.path && box("notice path", "原路径 " + file.old_path),
         body));
     }
+    // Pair each run of deletions with the following additions and return the
+    // code-point span that actually changed. A one-token edit then reads at a
+    // glance, while mostly-rewritten lines stay unmarked to avoid noise.
+    function emphasisMap(rows) {
+      const map = new Map();
+      const chars = value => Array.from(value || "");
+      for (let i = 0; i < rows.length;) {
+        // Hunk headers and other markers carry no text to compare.
+        if (rows[i].kind !== "del" && rows[i].kind !== "add") { i++; continue; }
+        const removed = [], added = [];
+        while (i < rows.length && rows[i].kind === "del") removed.push(rows[i++]);
+        while (i < rows.length && rows[i].kind === "add") added.push(rows[i++]);
+        if (!removed.length || removed.length !== added.length) continue;
+        for (let k = 0; k < removed.length; k++) {
+          const before = chars(removed[k].text), after = chars(added[k].text);
+          let head = 0;
+          while (head < before.length && head < after.length && before[head] === after[head]) head++;
+          let tail = 0;
+          while (tail < before.length - head && tail < after.length - head &&
+            before[before.length - 1 - tail] === after[after.length - 1 - tail]) tail++;
+          const span = Math.max(before.length - head - tail, after.length - head - tail);
+          const longest = Math.max(before.length, after.length);
+          if (!span || span > longest * 0.6) continue;
+          map.set(removed[k], [head, before.length - tail]);
+          map.set(added[k], [head, after.length - tail]);
+        }
+      }
+      return map;
+    }
+
+    function emphasisContent(row, map) {
+      const span = map.get(row);
+      if (!span) return [row.text];
+      const chars = Array.from(row.text || "");
+      return [chars.slice(0, span[0]).join(""),
+        el("mark", "", chars.slice(span[0], span[1]).join("")),
+        chars.slice(span[1]).join("")];
+    }
+
     function diffRows(file, focus, delta = false) {
       const rows = list(file.rows).filter(r => delta || !(fileMode === "old" && r.kind === "add" ||
         fileMode === "new" && r.kind === "del"));
@@ -895,6 +956,7 @@
         byLine.get(key).push(f);
       }
       const related = row => [...(byLine.get("old" + row.old) || []), ...(byLine.get("new" + row.new) || [])];
+      const emphasis = emphasisMap(rows);
       const marked = row => focus && row[focus.side] != null &&
         row[focus.side] >= focus.line && row[focus.side] <= (focus.end_line || focus.line);
       const visible = new Uint8Array(rows.length);
@@ -907,7 +969,7 @@
       function line(row) {
         const sign = row.kind === "add" ? "+" : row.kind === "del" ? "−" : " ";
         const node = box("line " + row.kind + (marked(row) ? " highlight" : ""),
-          span("", row.old), span("", row.new), span("", sign), el("code", "", row.text));
+          span("", row.old), span("", row.new), span("", sign), el("code", "", ...emphasisContent(row, emphasis)));
         if (!target && marked(row)) target = node;
         return node;
       }
