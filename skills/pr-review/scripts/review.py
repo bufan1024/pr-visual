@@ -37,9 +37,9 @@ def shell(data=None, *, report_id=None, inline=False):
 
     # Embed only bundled assets, after the viewport rewrite so it cannot corrupt base64.
     icon = asset_uri(ASSETS / "pr-visual.svg", "image/svg+xml")
-    landscape = asset_uri(ASSETS / "landscape.webp", "image/webp")
+    icon_dark = asset_uri(ASSETS / "pr-visual-dark.svg", "image/svg+xml")
     css = css.replace('url("pr-visual.svg")', f'url("{icon}")')
-    css = css.replace('url("landscape.webp")', f'url("{landscape}")')
+    css = css.replace('url("pr-visual-dark.svg")', f'url("{icon_dark}")')
     for name in ("fonts", "lucide"):
         notice = (vendor / f"LICENSE-{name}.txt").read_text(encoding="utf-8")
         css += f"\n/*\n{notice}\n*/\n"

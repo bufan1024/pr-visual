@@ -214,6 +214,7 @@ class ViewerTest(unittest.TestCase):
             try:
                 browser("--allow-file-access", "open", "about:blank")
                 browser("open", page.as_uri())
+                browser("find", "role", "button", "click", "--name", "行为", "--exact")
                 browser("find", "role", "button", "click", "--name", "业务流程", "--exact")
                 picker = 'select[aria-label="选择流程节点"]'
                 browser("select", picker, "guard")

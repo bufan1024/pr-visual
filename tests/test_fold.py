@@ -42,6 +42,7 @@ class FoldTest(unittest.TestCase):
             try:
                 browser("--allow-file-access", "open", "about:blank")
                 browser("open", page.as_uri())
+                click("行为")
                 click("业务流程")
                 counts(37, 38)
                 click("折叠未变步骤")

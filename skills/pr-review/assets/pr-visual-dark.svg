@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 80 80" width="80" height="80" fill="none">
+<title>PR Visual</title>
+<rect x="4" y="4" width="72" height="72" rx="17" fill="#f2f1ec"/>
+<rect x="21" y="19" width="4" height="42" rx="2" fill="#16181a" opacity=".22"/>
+<circle cx="23" cy="26" r="5.5" fill="#e0a458"/>
+<rect x="34" y="21" width="26" height="6" rx="3" fill="#16181a"/>
+<rect x="34" y="37" width="19" height="6" rx="3" fill="#16181a" opacity=".5"/>
+<rect x="34" y="53" width="23" height="6" rx="3" fill="#16181a" opacity=".5"/>
+</svg>

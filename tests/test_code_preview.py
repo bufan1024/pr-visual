@@ -41,7 +41,7 @@ class CodePreviewTest(unittest.TestCase):
             try:
                 browser("--allow-file-access", "open", "about:blank")
                 browser("open", page.as_uri())
-                browser("find", "role", "button", "click", "--name", "审查问题", "--exact")
+                browser("find", "role", "button", "click", "--name", "问题", "--exact")
                 panel = "article .code-review"
                 patch = browser("get", "text", panel)
                 self.assertIn("return s.credits.Revoke", patch)
@@ -65,6 +65,7 @@ class CodePreviewTest(unittest.TestCase):
                 self.assertEqual(browser("get", "value", picker), "1")
 
                 browser("scrollintoview", "nav")
+                browser("find", "role", "button", "click", "--name", "行为", "--exact")
                 browser("find", "role", "button", "click", "--name", "业务流程", "--exact")
                 browser("select", 'select[aria-label="高亮场景"]', "first")
                 nodes = 'select[aria-label="选择流程节点"]'
