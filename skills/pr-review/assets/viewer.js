@@ -176,6 +176,7 @@
     const viewOf = id => views.find(([, , members]) => members.includes(id));
     const lastInView = new Map();
     let tab = "overview";
+    let pushRoute = false;
     let group;
     let cleanup;
     let afterDraw;
@@ -246,6 +247,7 @@
       tab = next;
       const view = viewOf(next);
       if (view) lastInView.set(view[0], next);
+      pushRoute = true;
       draw();
       root.scrollTop = 0;
       window.scrollTo(0, 0);
@@ -324,6 +326,69 @@
       root.append(dialog);
       dialog.showModal();
     }
+    // The address bar mirrors the current view so a finding or a code
+    // location can be shared, bookmarked and survives a reload.
+    function routeFor() {
+      const params = [];
+      if (group) params.push("module=" + encodeURIComponent(group.id));
+      if (tab === "findings" && selectedRisk) params.push("issue=" + encodeURIComponent(selectedRisk.id));
+      if (tab === "scenarios" && selectedScenario) params.push("case=" + encodeURIComponent(selectedScenario.id));
+      if (tab === "graph" && currentNode) params.push("node=" + encodeURIComponent(currentNode.id));
+      if (tab === "diff") {
+        if (selectedPath) params.push("file=" + encodeURIComponent(selectedPath));
+        if (anchor?.line) params.push("line=" + anchor.line, "side=" + anchor.side);
+      }
+      return "#/" + tab + (params.length ? "?" + params.join("&") : "");
+    }
+    function readRoute() {
+      const match = /^#\/([A-Za-z]+)(?:\?(.*))?$/.exec(location.hash);
+      if (!match || !tabs.has(match[1])) return null;
+      return { tab:match[1], params:new URLSearchParams(match[2] || "") };
+    }
+    function restoreRoute() {
+      const route = readRoute();
+      if (!route) return false;
+      tab = route.tab;
+      const moduleId = route.params.get("module");
+      if (moduleId) group = modules.find(item => item.id === moduleId);
+      if (tab === "findings") {
+        const issue = risks().find(f => f.id === route.params.get("issue"));
+        if (issue) {
+          selectedRisk = issue;
+          origin = ["existing", "dismissed"].includes(issue.origin) ? issue.origin : "";
+          severity = "";
+        }
+      }
+      if (tab === "scenarios") {
+        selectedScenario = scenarios.find(item => item.id === route.params.get("case"));
+      }
+      if (tab === "graph") {
+        currentNode = nodes.find(item => item.id === route.params.get("node"));
+      }
+      if (tab === "diff") {
+        selectedPath = route.params.get("file") || undefined;
+        const line = Number(route.params.get("line"));
+        const side = route.params.get("side");
+        anchor = selectedPath && line > 0 && (side === "old" || side === "new")
+          ? { file:selectedPath, side, line } : undefined;
+      }
+      return true;
+    }
+    let ignoreHash = false;
+    function syncRoute() {
+      const next = routeFor();
+      if (next !== location.hash) {
+        try {
+          history[pushRoute ? "pushState" : "replaceState"](null, "", next);
+        } catch {
+          // Offline reports opened from disk cannot use the History API with a
+          // URL; assigning the hash is the equivalent fallback.
+          ignoreHash = true;
+          location.hash = next;
+        }
+      }
+      pushRoute = false;
+    }
     function draw() {
       cleanup?.();
       cleanup = null;
@@ -379,6 +444,7 @@
       frame.append(tabs.get(tab)[1]());
       afterDraw?.();
       afterDraw = null;
+      syncRoute();
     }
 
     function moduleList() {
@@ -2134,6 +2200,14 @@
       root.append(panel);
       panel.showModal();
     }
+    restoreRoute();
+    window.addEventListener("hashchange", () => {
+      if (ignoreHash) {
+        ignoreHash = false;
+        return;
+      }
+      if (restoreRoute()) draw();
+    });
     draw();
   };
 })();
