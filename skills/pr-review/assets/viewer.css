@@ -615,8 +615,11 @@ dialog.agent { width:min(540px,94%); max-height:90vh; overflow:auto; padding:22p
 @container (min-width:620px) {
   .finding-notes { grid-template-columns:repeat(2,minmax(0,1fr)) }
 }
+/* The verdict reads across the full width; the code and evidence follow below. */
 @container (min-width:900px) {
-  .finding-body { grid-template-columns:minmax(310px,.85fr) minmax(0,1.55fr); gap:4% }
+  .finding-summary h3 { font-size:1.5em; line-height:1.4 }
+  .finding-summary > p { max-width:56em }
+  .finding-notes { grid-template-columns:repeat(2,minmax(0,1fr)); gap:20px 6% }
 }
 
 .finding .code-review { margin:0; border:1px solid var(--edge); background:var(--card);
