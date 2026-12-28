@@ -2200,6 +2200,75 @@
       root.append(panel);
       panel.showModal();
     }
+    // Keyboard shortcuts: views by number, findings by j/k, help on "?".
+    function stepFinding(step) {
+      const batch = risks().filter(f => (!severity || f.severity === severity) &&
+        (!origin ? !["existing", "dismissed"].includes(f.origin) : f.origin === origin || origin === "*"));
+      if (!batch.length) return;
+      const index = batch.indexOf(selectedRisk);
+      const next = index < 0 ? batch[step > 0 ? 0 : batch.length - 1]
+        : batch[(index + step + batch.length) % batch.length];
+      if (!next || next === selectedRisk) return;
+      selectedRisk = next;
+      share({ finding:next });
+      draw();
+    }
+    let shortcutsDialog;
+    function showShortcuts() {
+      if (shortcutsDialog?.isConnected) {
+        shortcutsDialog.close();
+        return;
+      }
+      const rows = [
+        ["1 – 4", "切换顶部视图"],
+        ["j / ↓", "下一个问题"],
+        ["k / ↑", "上一个问题"],
+        ["?", "显示或隐藏本列表"],
+        ["Esc", "关闭弹窗"]
+      ];
+      const dialog = el("dialog", "preferences shortcuts");
+      dialog.setAttribute("aria-label", "键盘快捷键");
+      dialog.append(box("row", el("strong", "", "键盘快捷键"), span("spacer"),
+        button(icon("close"), () => dialog.close(), "tool", "关闭")),
+        box("shortcut-list", ...rows.map(([key, label]) =>
+          box("row shortcut", el("kbd", "", key), span("", label)))));
+      dialog.onclose = () => dialog.remove();
+      dialog.onclick = event => {
+        if (event.target !== dialog) return;
+        const rect = dialog.getBoundingClientRect();
+        if (event.clientX < rect.left || event.clientX > rect.right ||
+            event.clientY < rect.top || event.clientY > rect.bottom) dialog.close();
+      };
+      shortcutsDialog = dialog;
+      root.append(dialog);
+      dialog.showModal();
+    }
+    window.addEventListener("keydown", event => {
+      if (event.defaultPrevented || event.isComposing || event.metaKey || event.ctrlKey || event.altKey) return;
+      const target = event.target;
+      if (target instanceof Element && target.closest("input, textarea, select, [contenteditable]")) return;
+      if (event.key === "Escape" || root.querySelector("dialog[open]")) return;
+      if (event.key === "?") {
+        event.preventDefault();
+        showShortcuts();
+        return;
+      }
+      const index = Number(event.key);
+      if (Number.isInteger(index) && index >= 1 && index <= views.length) {
+        const [id, , members] = views[index - 1];
+        event.preventDefault();
+        go(lastInView.get(id) || members[0]);
+        return;
+      }
+      if (tab !== "findings") return;
+      if (event.key === "j" || event.key === "ArrowDown") {
+        event.preventDefault();
+        stepFinding(1);
+      } else if (event.key === "k" || event.key === "ArrowUp") {
+        event.preventDefault();
+        stepFinding(-1);
+      }
+    });
     restoreRoute();
     window.addEventListener("hashchange", () => {
       if (ignoreHash) {

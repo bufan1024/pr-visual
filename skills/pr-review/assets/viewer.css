@@ -88,6 +88,10 @@ h1 { font:640 clamp(30px,3.3vw,42px)/1.32 var(--display); letter-spacing:-.02em;
   left:auto; width:min(316px,calc(100% - 24px)); border:1px solid var(--edge); border-radius:14px;
   padding:15px 18px 18px; background:var(--card); color:var(--ink); box-shadow:0 16px 55px #0e36221c; font-size:15px }
 .preferences::backdrop { background:transparent }
+.shortcut-list { display:grid; gap:8px; margin-top:14px }
+.shortcut { gap:12px; font-size:14px }
+.shortcut kbd { min-width:58px; padding:4px 8px; border-radius:5px; border:1px solid var(--edge);
+  background:var(--wash); font:600 12px/1.4 var(--mono); text-align:center }
 .preferences .modes { display:grid; grid-auto-flow:column; grid-auto-columns:1fr; gap:3px; margin-top:5px }
 .preferences .mode { font-size:14px; text-align:center; padding:7px 0 }
 .preferences .mode[aria-pressed=true] { background:var(--ink); color:var(--paper) }
