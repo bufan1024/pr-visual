@@ -41,6 +41,11 @@ class RenderTest(unittest.TestCase):
             self.assertIn(data["summary"], html)
             self.assertIn(', "refund-1")</script>', html)
 
+    def test_print_styles_ship_with_the_report(self):
+        html = shell(fixture())
+        self.assertIn("@media print", html)
+        self.assertRegex(html, r"@media print\s*\{[\s\S]*?\.top[^}]*display:none")
+
     def test_large_reports_compact_before_falling_back_to_html(self):
         data = fixture()
         limit = len(json.dumps(data, ensure_ascii=False, separators=(",", ":")).encode()) + 1

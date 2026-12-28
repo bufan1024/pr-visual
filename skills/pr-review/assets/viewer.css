@@ -718,3 +718,14 @@ dialog.agent { width:min(540px,94%); max-height:90vh; overflow:auto; padding:22p
   .scene-picker { width:100% }
   .scene-option, .scene-picker > select[aria-label] { flex:auto; padding-inline:5px }
 }
+
+/* Printing keeps the reading content and drops controls that cannot be used on paper. */
+@media print {
+  #app { --paper:#fff; --card:#fff; background:#fff }
+  .top, .view-switch, .preview-tools, .graph-tools, .decision-action, .agent, .follow-up,
+  .expand, .tool, .back { display:none !important }
+  .page { max-width:none; padding:0 }
+  .panel, .finding, .finding-summary, .code-review, .line, .change, .case-row { break-inside:avoid }
+  .code.virtual, .table-scroll, .paired-scroll, .choice-list, .snippet { max-height:none; overflow:visible }
+  #app, #app * { -webkit-print-color-adjust:exact; print-color-adjust:exact }
+}
