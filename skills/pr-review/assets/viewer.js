@@ -2037,7 +2037,7 @@
             "请仅准备选中问题的 GitHub 行内评论草稿，列出目标 PR、提交和行号。请勿执行命令、发布或代替我确认。"]);
         }
       }
-      const controls = box("row");
+      const controls = box("row agent-controls");
       for (const [action, name, details] of actions) {
         const trigger = button(name, () => {
           if (action === "ask" && trigger.getAttribute("aria-expanded") === "true") {
