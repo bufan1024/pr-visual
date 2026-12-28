@@ -893,6 +893,12 @@
     function riskDetail(f) {
       const change = changes.find(c => c.id === f.change);
       const comparison = f.comparison;
+      const anchors = list(change?.anchors);
+      const oldAnchor = anchors.find(a => a.side === "old");
+      const newAnchor = f.anchor || anchors.find(a => a.side === "new") || anchors[0];
+      function evidenceRef(ref) {
+        return button(where(ref).split("/").pop(), () => openFile(ref.file, ref), "link evidence-ref");
+      }
       const extra = list(f.evidence).filter(text => !comparison || !Object.values(comparison).includes(text));
       const shortcuts = box("evidence-steps");
       const related = shownScenarios().filter(s => list(s.findings).includes(f.id));
@@ -908,8 +914,11 @@
             agentControls({ finding:f })),
           inspector),
         box("finding-notes",
-          comparison && [["baseline","基准证据"], ["head","新版本证据"], ["countercheck","反例检查"]]
-            .map(([key,title]) => box("", el("strong", "", title), el("p", "", comparison[key]))),
+          comparison && [["baseline","基准证据", oldAnchor], ["head","新版本证据", newAnchor],
+            ["countercheck","反例检查", f.anchor?.end_line ? f.anchor : null]]
+            .map(([key,title,ref]) => box("",
+              box("row", el("strong", "", title), ref && evidenceRef(ref)),
+              el("p", "", comparison[key]))),
           f.suggested_fix && box("", el("strong", "", "修复建议"), el("p", "", f.suggested_fix))),
         extra.length > 0 && box("prose", el("strong", "", "审查依据"),
           el("ul", "", extra.map(note => el("li", "", note)))),
