@@ -109,11 +109,14 @@ h2 { padding:13px 18px; font:640 1.02em/1.45 var(--sans); letter-spacing:-.005em
 .verdict { display:flex; justify-content:space-between; align-items:center; gap:16px; padding:21px 26px;
   background:var(--accent-soft); border-left:3px solid var(--accent); border-radius:2px 9px 9px 2px; --signal:var(--accent) }
 .verdict.manual { background:var(--warn-bg); border-color:var(--warn); --signal:var(--warn) }
-.verdict.changes { background:var(--del-bg); border-color:#c74a30; --signal:var(--del) }
+.verdict.changes { background:var(--del-bg); border-color:var(--del); --signal:var(--del) }
 .verdict strong { display:flex; align-items:center; gap:7px; color:var(--signal); font-size:15px }
 .verdict h2 { border:0; padding:0; font:670 1.15em/1.55 var(--sans) }
 .verdict p { margin-top:6px; color:var(--text); font-size:.97em; text-wrap:pretty }
-.verdict .decision .severity { background:#b9412a; color:white; font:650 13px/1.5 var(--sans); padding:2px 6px }
+.verdict .decision .severity { font:650 13px/1.5 var(--sans); padding:2px 6px }
+.verdict .decision .severity.P0 { background:var(--del); color:var(--card) }
+.verdict .decision .severity.P1 { background:var(--warn); color:var(--card) }
+.verdict .decision .severity.P2 { background:var(--wash); color:var(--dim) }
 .verdict details { margin-top:4px }
 .verdict summary { width:fit-content }
 .decision-action { display:grid; flex:none; justify-items:center; gap:6px }
