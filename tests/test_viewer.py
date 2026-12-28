@@ -257,3 +257,31 @@ class ViewerTest(unittest.TestCase):
                 self.assertEqual(json.loads(evaluate("sent[2]"))["ref"]["nodeId"], "guard")
             finally:
                 browser("close")
+
+    def test_hash_routes_restore_findings_and_code_locations(self):
+        session = "routes-" + uuid4().hex[:10]
+
+        def browser(*args):
+            return subprocess.check_output(["agent-browser", "--session", session, *args],
+                                           text=True, timeout=30).strip()
+
+        with tempfile.TemporaryDirectory() as tmp:
+            page = Path(tmp) / "report.html"
+            subprocess.check_output(CLI + ["render", "--input", ROOT / "examples/refund.json",
+                                           "--output", page])
+            try:
+                browser("--allow-file-access", "open", "about:blank")
+                browser("open", page.as_uri() + "#/findings?issue=early-claim")
+                self.assertEqual(browser("eval", "location.hash").strip('"'), "#/findings?issue=early-claim")
+                self.assertIn("首次回收失败后", browser("get", "text", "main .finding-summary"))
+                browser("open", page.as_uri() + "#/diff?file=billing%2Frefund.go&line=19&side=new")
+                browser("wait", ".line.highlight")
+                self.assertIn("LoadOrStore", browser("get", "text", ".line.highlight"))
+                browser("eval", 'document.querySelector(\'nav .tab[aria-label="行为"]\').click()')
+                self.assertEqual(browser("eval", "location.hash").strip('"'), "#/scenarios")
+                browser("eval", "history.back()")
+                browser("wait", ".line.highlight")
+                self.assertIn("#/diff?file=billing%2Frefund.go&line=19&side=new",
+                              browser("eval", "location.hash").strip('"'))
+            finally:
+                browser("close")
