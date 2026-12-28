@@ -411,6 +411,9 @@ dialog.agent { width:min(540px,94%); max-height:90vh; overflow:auto; padding:22p
 .follow-up + .node-label, .follow-up ~ .chat-hint.linked { display:none }
 .btn.primary { color:var(--card); background:var(--accent); border-color:var(--accent) }
 .btn.primary:hover { opacity:.86 }
+/* Agent actions stay available without competing with the primary reading step. */
+.agent-controls .btn { background:transparent; color:var(--text); border-color:var(--edge) }
+.agent-controls .btn:hover { background:var(--wash); color:var(--ink) }
 .btn:disabled { opacity:.5; cursor:default }
 
 /* Bound the app height independently of the host iframe's auto-resize. */
