@@ -312,6 +312,7 @@ class ViewerTest(unittest.TestCase):
                 browser("press", "?")
                 self.assertEqual(browser("get", "count", "dialog.shortcuts"), "1")
                 self.assertIn("键盘快捷键", browser("get", "text", "dialog.shortcuts"))
+                self.assertIn("1 – 4", browser("get", "text", "dialog.shortcuts"))
                 browser("press", "Escape")
                 self.assertEqual(browser("get", "count", "dialog.shortcuts"), "0")
             finally:
