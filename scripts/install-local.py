@@ -71,8 +71,10 @@ def main():
             stage = Path(tmp) / "plugin"
             stage.mkdir()
             archive = Path(tmp) / "plugin.tar"
+            docs = output("git", "ls-tree", "--name-only", head, "--", "README.md", "INSTALL.md",
+                          "docs", ".github/workflows/checks.yml").splitlines()
             subprocess.run(["git", "archive", "-o", archive, head, ".agents", "skills", "mcp",
-                            "examples", "eval", "plugin.json", "README.md", "LICENSE", "NOTICE.md"], cwd=ROOT, check=True)
+                            "examples", "eval", "plugin.json", "LICENSE", "NOTICE.md", *docs], cwd=ROOT, check=True)
             subprocess.run(["tar", "-xf", archive, "-C", stage], check=True)
             subprocess.run(["npm", "ci", "--ignore-scripts", "--no-audit", "--no-fund"], cwd=stage / "mcp", check=True)
             subprocess.run(["npm", "test"], cwd=stage / "mcp", check=True)
