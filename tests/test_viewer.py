@@ -316,3 +316,26 @@ class ViewerTest(unittest.TestCase):
                 self.assertEqual(browser("get", "count", "dialog.shortcuts"), "0")
             finally:
                 browser("close")
+
+    def test_finding_summary_uses_the_full_width(self):
+        session = "layout-" + uuid4().hex[:10]
+
+        def browser(*args):
+            return subprocess.check_output(["agent-browser", "--session", session, *args],
+                                           text=True, timeout=30).strip()
+
+        with tempfile.TemporaryDirectory() as tmp:
+            page = Path(tmp) / "report.html"
+            subprocess.check_output(CLI + ["render", "--input", ROOT / "examples/refund.json",
+                                           "--output", page])
+            try:
+                browser("--allow-file-access", "open", "about:blank")
+                browser("set", "viewport", "1440", "900")
+                browser("open", page.as_uri() + "#/findings?issue=early-claim")
+                ratio = float(browser("eval",
+                    "(document.querySelector('.finding-summary').getBoundingClientRect().width / "
+                    "document.querySelector('.finding-body').getBoundingClientRect().width).toFixed(2)").strip('"'))
+                self.assertGreaterEqual(ratio, 0.95)
+                self.assertEqual(browser("get", "count", ".finding-body > .code-review"), "1")
+            finally:
+                browser("close")
