@@ -616,6 +616,10 @@ dialog.agent { width:min(540px,94%); max-height:90vh; overflow:auto; padding:22p
 .finding-notes { border-top:1px solid var(--edge); padding-top:22px; display:grid;
   grid-template-columns:minmax(0,1fr); gap:20px 5%; font-size:.95em }
 .finding-notes strong { font:660 1.06em/1.5 var(--sans) }
+.finding-notes .row { gap:8px; align-items:baseline }
+.evidence-ref { font:600 12px/1.4 var(--mono); padding:2px 7px; border-radius:5px;
+  background:var(--wash); color:var(--accent) }
+.evidence-ref:hover { background:var(--accent-soft) }
 .finding-notes p { margin-top:6px }
 .finding > .change { border-top:1px solid var(--edge); padding-inline:0 }
 @container (min-width:620px) {

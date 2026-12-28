@@ -384,3 +384,26 @@ class ViewerTest(unittest.TestCase):
                 self.assertIn("并排对比", pressed)
             finally:
                 browser("close")
+
+    def test_evidence_blocks_link_to_their_code_locations(self):
+        session = "evidence-" + uuid4().hex[:10]
+
+        def browser(*args):
+            return subprocess.check_output(["agent-browser", "--session", session, *args],
+                                           text=True, timeout=30).strip()
+
+        with tempfile.TemporaryDirectory() as tmp:
+            page = Path(tmp) / "report.html"
+            subprocess.check_output(CLI + ["render", "--input", ROOT / "examples/refund.json",
+                                           "--output", page])
+            try:
+                browser("--allow-file-access", "open", "about:blank")
+                browser("open", page.as_uri() + "#/findings?issue=early-claim")
+                self.assertEqual(browser("get", "count", ".finding-notes .evidence-ref"), "2")
+                self.assertIn("refund.go:19", browser("get", "text", ".finding-notes .evidence-ref"))
+                browser("scrollintoview", ".finding-notes .evidence-ref")
+                browser("click", ".finding-notes .evidence-ref")
+                self.assertIn("#/diff?file=billing%2Frefund.go&line=19&side=old",
+                              browser("eval", "location.hash").strip('"'))
+            finally:
+                browser("close")
