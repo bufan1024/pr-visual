@@ -362,3 +362,25 @@ class ViewerTest(unittest.TestCase):
                 self.assertNotEqual(primary, '"rgba(0, 0, 0, 0)"')
             finally:
                 browser("close")
+
+    def test_hash_routes_restore_diff_and_scenario_modes(self):
+        session = "modes-" + uuid4().hex[:10]
+
+        def browser(*args):
+            return subprocess.check_output(["agent-browser", "--session", session, *args],
+                                           text=True, timeout=30).strip()
+
+        with tempfile.TemporaryDirectory() as tmp:
+            page = Path(tmp) / "report.html"
+            subprocess.check_output(CLI + ["render", "--input", ROOT / "examples/refund.json",
+                                           "--output", page])
+            try:
+                browser("--allow-file-access", "open", "about:blank")
+                browser("open", page.as_uri() + "#/diff?file=billing%2Frefund.go&mode=new")
+                self.assertEqual(browser("get", "value", 'select[aria-label="代码视图"]'), "new")
+                browser("open", page.as_uri() + "#/scenarios?case=retry&mode=parallel")
+                pressed = browser("eval",
+                    'document.querySelector(".modes:not(.view-switch) .mode[aria-pressed=true]")?.textContent.trim()')
+                self.assertIn("并排对比", pressed)
+            finally:
+                browser("close")

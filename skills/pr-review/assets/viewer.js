@@ -337,7 +337,9 @@
       if (tab === "diff") {
         if (selectedPath) params.push("file=" + encodeURIComponent(selectedPath));
         if (anchor?.line) params.push("line=" + anchor.line, "side=" + anchor.side);
+        if (fileMode !== "all") params.push("mode=" + fileMode);
       }
+      if ((tab === "scenarios" || tab === "graph") && version !== "compare") params.push("mode=" + version);
       return "#/" + tab + (params.length ? "?" + params.join("&") : "");
     }
     function readRoute() {
@@ -371,6 +373,12 @@
         const side = route.params.get("side");
         anchor = selectedPath && line > 0 && (side === "old" || side === "new")
           ? { file:selectedPath, side, line } : undefined;
+        const mode = route.params.get("mode");
+        if (["all", "old", "new"].includes(mode)) fileMode = mode;
+      }
+      if (tab === "scenarios" || tab === "graph") {
+        const mode = route.params.get("mode");
+        if (["before", "after", "compare", "parallel"].includes(mode)) version = mode;
       }
       return true;
     }
