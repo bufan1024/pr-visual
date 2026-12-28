@@ -357,6 +357,7 @@ class ViewerTest(unittest.TestCase):
                 background = browser("eval",
                     'getComputedStyle(document.querySelector(".agent-controls .btn")).backgroundColor')
                 self.assertEqual(background, '"rgba(0, 0, 0, 0)"')
+                browser("open", page.as_uri() + "#/overview")
                 primary = browser("eval",
                     'getComputedStyle(document.querySelector(".decision-action .btn.primary")).backgroundColor')
                 self.assertNotEqual(primary, '"rgba(0, 0, 0, 0)"')
