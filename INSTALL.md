@@ -2,7 +2,7 @@
 
 [返回首页](README.md) · [免安装体验](README.md#免安装体验) · [MCP 配置](mcp/README.md)
 
-**Skill 负责指导当前 Agent 审查代码并生成报告。** 可选的本地 MCP 服务让客户端按 ID 打开报告。使用独立 HTML 就能看流程、查 Diff 和准备追问。
+**Skill 负责指导当前 Agent 审查代码并生成报告。** 可选的本地 MCP 服务让客户端按 ID 打开报告。使用独立 HTML 就能看流程、查 Diff 和准备追问，支持地址栏深链、键盘快捷键与打印。
 
 ## 给安装者和 AI Agent
 
