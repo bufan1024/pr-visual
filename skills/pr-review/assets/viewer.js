@@ -303,7 +303,7 @@
           return box("setting", span("secondary", name), group);
         }
         function render() {
-          controls.replaceChildren(options("纸色", "theme", {paper:"暖白", white:"素白", dark:"夜读"}),
+          controls.replaceChildren(options("纸色", "theme", {paper:"纸白", white:"素白", dark:"夜读"}),
             options("正文字号", "size", {normal:"标准", large:"大字", larger:"特大"}),
             options("标题字体", "heading", {serif:"宋体", sans:"黑体"}));
         }

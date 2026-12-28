@@ -47,6 +47,7 @@ class CodePreviewTest(unittest.TestCase):
                 self.assertIn("return s.credits.Revoke", patch)
                 self.assertIn("LoadOrStore", patch)
                 self.assertEqual(browser("get", "text", panel + " .highlight.context .ln"), "20")
+                browser("scrollintoview", panel + " [data-view=refs]")
                 browser("click", panel + " [data-view=refs]")
                 self.assertEqual(browser("get", "count", panel + " .reference"), "1")
                 self.assertIn("loadRefund()", browser("get", "text", panel))
@@ -55,12 +56,15 @@ class CodePreviewTest(unittest.TestCase):
                 self.assertEqual(browser("get", "count", panel + " .reference"), "2")
                 self.assertIn("checkStatus()", browser("get", "text", panel))
                 self.assertEqual(browser("get", "count", ".reference :is(.add,.del,.sign)"), "0")
+                browser("scrollintoview", panel + " [data-view=patch]")
                 browser("click", panel + " [data-view=patch]")
                 picker = 'article select[aria-label="选择代码位置"]'
                 browser("select", picker, "1")
+                browser("scrollintoview", panel + " .link.path")
                 browser("click", panel + " .link.path")
                 highlighted = browser("eval", "document.querySelector('.line.add.highlight').textContent")
                 self.assertIn("LoadOrStore", highlighted)
+                browser("scrollintoview", ".wide .pad button.link")
                 browser("click", ".wide .pad button.link")
                 self.assertEqual(browser("get", "value", picker), "1")
 
