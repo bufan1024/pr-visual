@@ -69,7 +69,7 @@ Fix validation errors in the analysis. Never alter collected code to satisfy val
 
 ## 6. Show the full report inline by default
 
-Display the full interactive report in the current Codex conversation after every review, even with no findings. Do not wait for a separate display request. Keep the offline HTML. If the user asks for files only, text only or no inline display, skip the display and MCP registration steps.
+Display the full interactive report in the current conversation after every review, even with no findings. Do not wait for a separate display request. Keep the offline HTML. If the user asks for files only, text only or no inline display, skip the display and MCP registration steps.
 
 1. When `show_review` is available, use the host's configured, authorized `--reports-dir`. Copy only the completed JSON there under a fresh ID such as `pr42-<short-head>-<unique-suffix>`. Keep snapshots and drafts private. Never scan the directory or overwrite a report. Any session with access to this server can read the full report by ID.
 2. Call `show_review` with the JSON filename stem as `report_id`. Verify the returned snapshot and head against the completed report. For an existing report ID supplied by the user, open it directly. Reserve `show_review_expanded` for explicit requests.
