@@ -285,3 +285,34 @@ class ViewerTest(unittest.TestCase):
                               browser("eval", "location.hash").strip('"'))
             finally:
                 browser("close")
+
+    def test_keyboard_shortcuts_switch_views_and_step_findings(self):
+        session = "keys-" + uuid4().hex[:10]
+
+        def browser(*args):
+            return subprocess.check_output(["agent-browser", "--session", session, *args],
+                                           text=True, timeout=30).strip()
+
+        def hash_value():
+            return browser("eval", "location.hash").strip('"')
+
+        with tempfile.TemporaryDirectory() as tmp:
+            page = Path(tmp) / "report.html"
+            subprocess.check_output(CLI + ["render", "--input", ROOT / "examples/refund.json",
+                                           "--output", page])
+            try:
+                browser("--allow-file-access", "open", "about:blank")
+                browser("open", page.as_uri())
+                browser("press", "3")
+                self.assertEqual(hash_value(), "#/findings")
+                browser("press", "j")
+                self.assertEqual(hash_value(), "#/findings?issue=early-claim")
+                browser("press", "2")
+                self.assertEqual(hash_value(), "#/scenarios")
+                browser("press", "?")
+                self.assertEqual(browser("get", "count", "dialog.shortcuts"), "1")
+                self.assertIn("键盘快捷键", browser("get", "text", "dialog.shortcuts"))
+                browser("press", "Escape")
+                self.assertEqual(browser("get", "count", "dialog.shortcuts"), "0")
+            finally:
+                browser("close")
