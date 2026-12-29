@@ -8,7 +8,7 @@
     "com.openai": {
       "interface": {
         "displayName": "PR Visual",
-        "brandColor": "#126451",
+        "brandColor": "#23348f",
         "logo": "./skills/pr-review/assets/pr-visual.svg",
         "composerIcon": "./skills/pr-review/assets/pr-visual.svg"
       }
